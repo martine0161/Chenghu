@@ -255,6 +255,11 @@ void main() {
 """
 
 
+def _mat4_bytes(m: glm.mat4) -> bytes:
+    """Convert PyGLM mat4 to OpenGL column-major float32 bytes."""
+    return bytes(glm.transpose(m))
+
+
 @dataclass
 class _GpuPart:
     vao: moderngl.VertexArray
@@ -373,13 +378,14 @@ class ModernGLStoryRenderer:
             / "threedassets-exotic-wildlife-hd-bengal-tiger-prowling-b1de9790"
             / "exotic-wildlife-hd-bengal-tiger-prowling-b1de9790.glb",
             target_height=1.55,
+            rotate_y_deg=0.0,
         )
         self._mesh_stall_a = self._load_glb_model(
-            GLB_DIR / "polyfork-market-stall-9d0b29" / "market-stall-9d0b29.glb",
+            GLB_DIR / "grab3d-fish-market-stall" / "fish-market-stall-light.glb",
             target_height=3.6,
         )
         self._mesh_stall_b = self._load_glb_model(
-            GLB_DIR / "grab3d-fish-market-stall" / "fish-market-stall-light.glb",
+            GLB_DIR / "polyfork-market-stall-9d0b29" / "market-stall-9d0b29.glb",
             target_height=3.6,
         )
         self._mesh_lantern = self._load_glb_model(
@@ -388,16 +394,8 @@ class ModernGLStoryRenderer:
             / "lantern-watch-hanging-wall-lantern.glb",
             target_height=1.25,
         )
-        self._mesh_char_a = self._load_glb_model(
-            GLB_DIR / "polyfork-family-traveller-9af47e" / "family-traveller-9af47e.glb",
-            target_height=1.85,
-        )
-        self._mesh_char_b = self._load_glb_model(
-            GLB_DIR
-            / "threedassets-frontier-courier-character"
-            / "frontier-courier-character.glb",
-            target_height=1.85,
-        )
+        self._mesh_char_a: list[_GpuPart] = []
+        self._mesh_char_b: list[_GpuPart] = []
 
         # Typography & illustrated UI assets
         self._font_xs = pygame.font.SysFont("segoeui,arial", 15)
@@ -442,11 +440,13 @@ class ModernGLStoryRenderer:
         except OSError:
             return None
 
-    def _load_glb_model(self, path: Path, *, target_height: float) -> list[_GpuPart]:
+    def _load_glb_model(
+        self, path: Path, *, target_height: float, rotate_y_deg: float = 0.0
+    ) -> list[_GpuPart]:
         if not path.exists():
             return []
         try:
-            parts = load_glb_parts(path, target_height=target_height)
+            parts = load_glb_parts(path, target_height=target_height, rotate_y_deg=rotate_y_deg)
             gpu_parts: list[_GpuPart] = []
             for p in parts:
                 vao = self._upload_raw_verts(p.vertices)
@@ -490,7 +490,7 @@ class ModernGLStoryRenderer:
         rim_color: tuple[float, float, float] = (0.0, 0.0, 0.0),
         rim_power: float = 0.0,
     ) -> None:
-        self._scene_prog["u_model"].write(bytes(model))
+        self._scene_prog["u_model"].write(_mat4_bytes(model))
         self._scene_prog["u_emissive"].value = emissive
         self._scene_prog["u_rim_color"].value = rim_color
         self._scene_prog["u_rim_power"].value = rim_power
@@ -528,7 +528,7 @@ class ModernGLStoryRenderer:
     ) -> None:
         m = glm.translate(glm.mat4(1.0), glm.vec3(cx, cy, cz))
         m = glm.scale(m, glm.vec3(sx, sy, sz))
-        self._scene_prog["u_model"].write(bytes(m))
+        self._scene_prog["u_model"].write(_mat4_bytes(m))
         self._scene_prog["u_base_color"].value = color
         self._scene_prog["u_emissive"].value = emissive
         self._scene_prog["u_rim_color"].value = rim_color
@@ -622,8 +622,8 @@ class ModernGLStoryRenderer:
         self.ctx.enable(moderngl.DEPTH_TEST)
         self.ctx.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
 
-        self._scene_prog["u_proj"].write(bytes(proj))
-        self._scene_prog["u_view"].write(bytes(view))
+        self._scene_prog["u_proj"].write(_mat4_bytes(proj))
+        self._scene_prog["u_view"].write(_mat4_bytes(view))
         self._scene_prog["u_cam_pos"].value = player_pos
         self._scene_prog["u_fog_color"].value = fog_col
         self._scene_prog["u_fog_density"].value = fog_dens
@@ -646,7 +646,7 @@ class ModernGLStoryRenderer:
 
         # Cobblestone ground & perimeter walls
         gm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, -1.0))
-        self._scene_prog["u_model"].write(bytes(gm))
+        self._scene_prog["u_model"].write(_mat4_bytes(gm))
         self._scene_prog["u_base_color"].value = (0.78, 0.78, 0.82, 1.0)
         self._scene_prog["u_emissive"].value = 0.0
         self._scene_prog["u_rim_power"].value = 0.0
@@ -662,14 +662,15 @@ class ModernGLStoryRenderer:
         self._draw_box(-9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
         self._draw_box(9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
 
-        # Market stalls (real .glb models replacing cubes!)
+        # Market stalls (textured .glb stalls lining both sides of the night market)
         for idx, (cx, cz, sx, sz, h) in enumerate(walls):
-            stall_mesh = self._mesh_stall_a if idx % 2 == 0 else (self._mesh_stall_b or self._mesh_stall_a)
+            stall_mesh = self._mesh_stall_a or self._mesh_stall_b
             if stall_mesh:
                 rot_y = 90.0 if cx < 0 else -90.0
+                tint = (0.95, 0.88, 0.82, 1.0) if idx % 2 == 0 else (0.82, 0.86, 0.94, 1.0)
                 sm = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
                 sm = glm.rotate(sm, glm.radians(rot_y), glm.vec3(0, 1, 0))
-                self._draw_mesh_parts(stall_mesh, sm)
+                self._draw_mesh_parts(stall_mesh, sm, tint=tint)
             else:
                 self._draw_box(cx, h * 0.5, cz, sx, h, sz, (0.65, 0.55, 0.45, 1.0), tex=self._tex_wood, uv_scale=2.0)
 
@@ -731,8 +732,8 @@ class ModernGLStoryRenderer:
 
         # GPU Floating Particles (night embers / dawn golden motes)
         self.ctx.depth_mask = False
-        self._particle_prog["u_proj"].write(bytes(proj))
-        self._particle_prog["u_view"].write(bytes(view))
+        self._particle_prog["u_proj"].write(_mat4_bytes(proj))
+        self._particle_prog["u_view"].write(_mat4_bytes(view))
         self._particle_prog["u_time"].value = ticks_s
         p_col = (1.0, 0.85, 0.45) if outcome in ("victory_full", "victory_bitter") else (0.95, 0.65, 0.30)
         if fear_vision:
@@ -787,15 +788,16 @@ class ModernGLStoryRenderer:
         fear_vision: bool,
         bob: float,
     ) -> None:
-        yaw = math.atan2(face_pos[0] - x, face_pos[2] - z)
+        _ = (face_pos, mesh)
         rim_c = aura if fear_vision else (0.0, 0.0, 0.0)
         rim_p = 2.0 if fear_vision else 0.0
-        if mesh:
-            cm = glm.translate(glm.mat4(1.0), glm.vec3(x, bob, z))
-            cm = glm.rotate(cm, yaw, glm.vec3(0, 1, 0))
-            self._draw_mesh_parts(mesh, cm, rim_color=rim_c, rim_power=rim_p)
-        else:
-            self._draw_box(x, 0.9 + bob, z, 0.7, 1.8, 0.5, (*aura, 1.0), rim_color=rim_c, rim_power=rim_p)
+        # Stylized standing cloaked night-market figure (avoids untextured T-pose mannequins)
+        robe = (0.14 + aura[0] * 0.22, 0.14 + aura[1] * 0.22, 0.18 + aura[2] * 0.22, 1.0)
+        cloak = (0.10 + aura[0] * 0.12, 0.10 + aura[1] * 0.12, 0.14 + aura[2] * 0.12, 1.0)
+        self._draw_box(x, 0.55 + bob, z, 0.62, 1.1, 0.48, robe, rim_color=rim_c, rim_power=rim_p)
+        self._draw_box(x, 1.25 + bob, z, 0.72, 0.42, 0.44, cloak, rim_color=rim_c, rim_power=rim_p)
+        self._draw_box(x, 1.66 + bob, z, 0.38, 0.40, 0.38, (0.86, 0.74, 0.64, 1.0), rim_color=rim_c, rim_power=rim_p)
+        self._draw_box(x, 1.88 + bob, z, 0.46, 0.14, 0.46, cloak, rim_color=rim_c, rim_power=rim_p)
 
     def _draw_tiger(
         self,

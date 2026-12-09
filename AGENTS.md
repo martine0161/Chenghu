@@ -36,19 +36,28 @@ Chenghu follows a **Modular Monolith + per-module Hexagonal Architecture (Ports 
 
 ## 5. Mandatory Verification Before Opening a PR
 
-Run all three checks locally (and ensure CI passes):
+Run all verification layers locally (and ensure CI passes) — **smoke tests that ignore visual output are NOT sufficient**:
 
 ```powershell
 # 1. Lint
 uv run ruff check apps/game apps/api packages/contracts
 
-# 2. Tests (unit, integration, contract, E2E, 3D smoke)
+# 2. Tests (unit, integration, contract, E2E, 3D pixel-readback & GLB validation)
 uv run pytest -q
 
 # 3. Architecture boundary contracts
 $env:PYTHONPATH="apps/game"
 uv run lint-imports
+
+# 4. Web Portal + API End-to-End (Playwright)
+node apps/web/tests/e2e_portal.mjs
 ```
+
+### Mandatory End-to-End Visual & Functional Gates
+
+- **3D Rendering Gate (PyGame + ModernGL):** Every PR touching `modules/rendering/` MUST pass automated **framebuffer pixel-readback assertions** (`test_moderngl_renderer.py` verifying non-black frames, distinct states across Title / Street / Fear Vision / Interrogation / Climax, and valid normalized `.glb` assets) AND visual screenshot inspection before claiming completion.
+- **Spatial & Controls Gate:** Every PR touching `modules/world/` or input MUST verify directional movement (including right-hand strafe `D`/`A`), collision-free story waypoints, and E2E match endings.
+- **Web + API Gate (Playwright):** Every PR touching `apps/web/` or `apps/api/` MUST pass the Playwright E2E check (`apps/web/tests/e2e_portal.mjs`) verifying zero console errors, zero failed HTTP requests, and live rendering of `/api/stats` and `/api/matches`.
 
 ## 6. Language Conventions
 

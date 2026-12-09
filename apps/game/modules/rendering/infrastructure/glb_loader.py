@@ -90,20 +90,25 @@ def load_glb_parts(
         if rotate_y_deg != 0.0:
             verts = verts @ rot_m.T
 
-        normals = np.asarray(mesh.vertex_normals, dtype=np.float32).copy()
-        if normals.shape != verts.shape:
-            normals = np.tile(np.array([0.0, 1.0, 0.0], dtype=np.float32), (len(verts), 1))
-        elif rotate_y_deg != 0.0:
-            normals = normals @ rot_m.T
+        flat_idx = faces.reshape(-1)
+        tri_verts = verts[flat_idx]
+
+        # Fast pure-numpy face normals (avoids trimesh's slow scipy sparse fallback)
+        v0 = tri_verts[0::3]
+        v1 = tri_verts[1::3]
+        v2 = tri_verts[2::3]
+        fn = np.cross(v1 - v0, v2 - v0)
+        lens = np.linalg.norm(fn, axis=1, keepdims=True)
+        fn = np.where(lens > 1e-8, fn / np.maximum(lens, 1e-8), np.array([0.0, 1.0, 0.0], dtype=np.float32))
+        tri_normals = np.repeat(fn, 3, axis=0)
 
         uv = getattr(getattr(mesh, "visual", None), "uv", None)
         if uv is not None and len(uv) == len(verts):
-            uvs = np.asarray(uv, dtype=np.float32)[:, :2]
+            tri_uvs = np.asarray(uv, dtype=np.float32)[flat_idx, :2]
         else:
-            uvs = np.zeros((len(verts), 2), dtype=np.float32)
+            tri_uvs = np.zeros((len(tri_verts), 2), dtype=np.float32)
 
-        flat_idx = faces.reshape(-1)
-        packed = np.hstack([verts[flat_idx], normals[flat_idx], uvs[flat_idx]]).astype(
+        packed = np.hstack([tri_verts, tri_normals, tri_uvs]).astype(
             np.float32, copy=False
         )
         tex_rgba, tex_size, base_color = _extract_material(mesh)

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import moderngl
+import numpy as np
 import pygame
 import pytest
 from modules.rendering.public import ModernGLStoryRenderer, load_glb_parts
@@ -49,6 +50,7 @@ def test_moderngl_renderer_smoke_across_states_and_interrogation() -> None:
     try:
         clock = FakeClock()
         session = GameSession(clock=clock, started=False)
+        captured_means: list[float] = []
         for started, fear, dlg_sector, outcome_override, stage_override in (
             (False, False, None, None, None),
             (True, False, None, "awakening", 1),
@@ -67,49 +69,60 @@ def test_moderngl_renderer_smoke_across_states_and_interrogation() -> None:
                 if dlg_sector
                 else session.prompt_lines()
             )
-            renderer.render(
-                started=session.started,
-                fear_vision=world_snap.player.fear_vision,
-                player_pos=(
-                    world_snap.player.pos.x,
-                    world_snap.player.pos.y,
-                    world_snap.player.pos.z,
-                ),
-                yaw_deg=world_snap.player.yaw_deg,
-                pitch_deg=world_snap.player.pitch_deg,
-                roll_deg=world_snap.player.roll_deg,
-                belief_voices=stage_override or rumor_snap.belief_voices,
-                remaining_sec=rumor_snap.remaining_sec,
-                climax_remaining_sec=rumor_snap.climax_remaining_sec,
-                debunked_count=rumor_snap.debunked_count,
-                total_sectors=rumor_snap.total_sectors,
-                outcome=outcome_override or rumor_snap.outcome.value,
-                sector_states={
-                    sid.value: info.state.value for sid, info in rumor_snap.sectors.items()
-                },
-                layouts=[
-                    (
-                        l.sector_id,
-                        (l.lantern_pos.x, l.lantern_pos.y, l.lantern_pos.z),
-                        (l.clue_pos.x, l.clue_pos.y, l.clue_pos.z),
-                        (l.decoy_pos.x, l.decoy_pos.y, l.decoy_pos.z),
-                        (l.witness_pos.x, l.witness_pos.y, l.witness_pos.z),
-                    )
-                    for l in world_snap.layouts
-                ],
-                walls=[(w.cx, w.cz, w.sx, w.sz, w.height) for w in world_snap.walls],
-                friend_pos=(
-                    world_snap.friend_pos.x,
-                    world_snap.friend_pos.y,
-                    world_snap.friend_pos.z,
-                ),
-                gate_pos=(world_snap.gate_pos.x, world_snap.gate_pos.y, world_snap.gate_pos.z),
-                tiger_stage=stage_override or world_snap.tiger.stage,
-                tiger_pos=(world_snap.tiger.pos.x, world_snap.tiger.pos.y, world_snap.tiger.pos.z),
-                prompt_lines=prompts,
-                active_dialogue_sector=dlg_sector,
-                has_nearby_target=bool(dlg_sector),
-            )
+            for _ in range(2):
+                renderer.render(
+                    started=session.started,
+                    fear_vision=world_snap.player.fear_vision,
+                    player_pos=(
+                        world_snap.player.pos.x,
+                        world_snap.player.pos.y,
+                        world_snap.player.pos.z,
+                    ),
+                    yaw_deg=world_snap.player.yaw_deg,
+                    pitch_deg=world_snap.player.pitch_deg,
+                    roll_deg=world_snap.player.roll_deg,
+                    belief_voices=stage_override or rumor_snap.belief_voices,
+                    remaining_sec=rumor_snap.remaining_sec,
+                    climax_remaining_sec=rumor_snap.climax_remaining_sec,
+                    debunked_count=rumor_snap.debunked_count,
+                    total_sectors=rumor_snap.total_sectors,
+                    outcome=outcome_override or rumor_snap.outcome.value,
+                    sector_states={
+                        sid.value: info.state.value for sid, info in rumor_snap.sectors.items()
+                    },
+                    layouts=[
+                        (
+                            l.sector_id,
+                            (l.lantern_pos.x, l.lantern_pos.y, l.lantern_pos.z),
+                            (l.clue_pos.x, l.clue_pos.y, l.clue_pos.z),
+                            (l.decoy_pos.x, l.decoy_pos.y, l.decoy_pos.z),
+                            (l.witness_pos.x, l.witness_pos.y, l.witness_pos.z),
+                        )
+                        for l in world_snap.layouts
+                    ],
+                    walls=[(w.cx, w.cz, w.sx, w.sz, w.height) for w in world_snap.walls],
+                    friend_pos=(
+                        world_snap.friend_pos.x,
+                        world_snap.friend_pos.y,
+                        world_snap.friend_pos.z,
+                    ),
+                    gate_pos=(world_snap.gate_pos.x, world_snap.gate_pos.y, world_snap.gate_pos.z),
+                    tiger_stage=stage_override or world_snap.tiger.stage,
+                    tiger_pos=(
+                        world_snap.tiger.pos.x,
+                        world_snap.tiger.pos.y,
+                        world_snap.tiger.pos.z,
+                    ),
+                    prompt_lines=prompts,
+                    active_dialogue_sector=dlg_sector,
+                    has_nearby_target=bool(dlg_sector),
+                )
+            pixels = np.frombuffer(renderer.ctx.screen.read(components=3), dtype=np.uint8)
+            assert int(pixels.max()) > 150, "Rendered frame appears blank/dark"
+            assert float((pixels > 8).mean()) > 0.5, "Rendered frame has too few visible pixels"
+            captured_means.append(float(pixels.mean()))
+
+        assert max(captured_means) - min(captured_means) > 5.0, "States rendered identical frames"
     finally:
         renderer.close()
         pygame.quit()
