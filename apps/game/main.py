@@ -13,13 +13,13 @@ if _REPO_ROOT not in sys.path:
 import pygame
 from modules.archive.public import HttpApiArchiveAdapter, LocalJsonArchiveAdapter
 from modules.audio.public import PygameAudioAdapter
-from modules.rendering.public import OpenGLStoryRenderer
+from modules.rendering.public import ModernGLStoryRenderer
 from session import GameSession
 from shared.clock import SystemClock
 
 
 def run_game() -> None:
-    renderer = OpenGLStoryRenderer()
+    renderer = ModernGLStoryRenderer()
     audio = PygameAudioAdapter()
     local_archive = LocalJsonArchiveAdapter()
     api_url = os.getenv("CHENGHU_API_URL")
@@ -65,9 +65,15 @@ def run_game() -> None:
             keys = pygame.key.get_pressed()
             forward = float(keys[pygame.K_w]) - float(keys[pygame.K_s])
             strafe = float(keys[pygame.K_d]) - float(keys[pygame.K_a])
+            sprint = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
 
-            session.step(forward=forward, strafe=strafe, dyaw=dyaw, dpitch=dpitch)
+            session.step(forward=forward, strafe=strafe, dyaw=dyaw, dpitch=dpitch, sprint=sprint)
             rumor_snap, world_snap = session.snapshots()
+            active_dlg = (
+                session.active_dialogue.sector_id.value
+                if session.active_dialogue is not None
+                else None
+            )
 
             renderer.render(
                 started=session.started,
@@ -109,6 +115,8 @@ def run_game() -> None:
                 tiger_stage=world_snap.tiger.stage,
                 tiger_pos=(world_snap.tiger.pos.x, world_snap.tiger.pos.y, world_snap.tiger.pos.z),
                 prompt_lines=session.prompt_lines(),
+                active_dialogue_sector=active_dlg,
+                has_nearby_target=session.nearest_target() is not None,
             )
             fps_clock.tick(60)
     finally:

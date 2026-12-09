@@ -1,0 +1,123 @@
+"""GLB/GLTF 3D model loader using trimesh, producing GPU-ready interleaved buffers."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import trimesh
+from PIL import Image
+
+
+@dataclass(frozen=True)
+class GlbMeshPart:
+    """Single textured or colored triangle soup ready for ModernGL VBO upload."""
+
+    vertices: np.ndarray  # shape (N, 8) float32: px, py, pz, nx, ny, nz, u, v
+    texture_rgba: bytes | None
+    texture_size: tuple[int, int] | None
+    base_color: tuple[float, float, float, float]
+
+
+def _extract_material(mesh: trimesh.Trimesh) -> tuple[
+    bytes | None, tuple[int, int] | None, tuple[float, float, float, float]
+]:
+    base_color = (0.85, 0.85, 0.85, 1.0)
+    tex_rgba: bytes | None = None
+    tex_size: tuple[int, int] | None = None
+
+    visual = getattr(mesh, "visual", None)
+    mat = getattr(visual, "material", None)
+    if mat is not None:
+        raw_col = getattr(mat, "baseColorFactor", None)
+        if raw_col is not None and len(raw_col) >= 3:
+            arr = np.asarray(raw_col, dtype=np.float32)
+            if arr.max() > 1.0:
+                arr = arr / 255.0
+            a = float(arr[3]) if len(arr) >= 4 else 1.0
+            base_color = (float(arr[0]), float(arr[1]), float(arr[2]), a)
+        img = getattr(mat, "baseColorTexture", None) or getattr(mat, "image", None)
+        if isinstance(img, Image.Image):
+            rgba_img = img.convert("RGBA").transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            tex_rgba = rgba_img.tobytes()
+            tex_size = rgba_img.size
+    return tex_rgba, tex_size, base_color
+
+
+def load_glb_parts(
+    path: Path, *, target_height: float = 2.0, rotate_y_deg: float = 0.0
+) -> list[GlbMeshPart]:
+    """Load a .glb/.gltf model, normalize to target_height resting at y=0, and pack VBOs."""
+    loaded = trimesh.load(str(path), force="scene")
+    if isinstance(loaded, trimesh.Trimesh):
+        meshes = [loaded]
+    elif isinstance(loaded, trimesh.Scene):
+        meshes = [
+            g for g in loaded.dump(concatenate=False) if isinstance(g, trimesh.Trimesh)
+        ]
+    else:
+        return []
+
+    if not meshes:
+        return []
+
+    # Compute combined world bounding box across all sub-meshes
+    all_verts = np.vstack([np.asarray(m.vertices, dtype=np.float32) for m in meshes])
+    min_xyz = all_verts.min(axis=0)
+    max_xyz = all_verts.max(axis=0)
+    height = float(max_xyz[1] - min_xyz[1])
+    scale = target_height / height if height > 1e-5 else 1.0
+    cx = float((min_xyz[0] + max_xyz[0]) * 0.5)
+    cz = float((min_xyz[2] + max_xyz[2]) * 0.5)
+    min_y = float(min_xyz[1])
+
+    rad = np.deg2rad(rotate_y_deg)
+    c_rot, s_rot = float(np.cos(rad)), float(np.sin(rad))
+    rot_m = np.array(
+        [[c_rot, 0.0, s_rot], [0.0, 1.0, 0.0], [-s_rot, 0.0, c_rot]], dtype=np.float32
+    )
+
+    parts: list[GlbMeshPart] = []
+    for mesh in meshes:
+        faces = np.asarray(mesh.faces, dtype=np.int32)
+        if faces.size == 0:
+            continue
+        verts = np.asarray(mesh.vertices, dtype=np.float32).copy()
+        verts[:, 0] = (verts[:, 0] - cx) * scale
+        verts[:, 1] = (verts[:, 1] - min_y) * scale
+        verts[:, 2] = (verts[:, 2] - cz) * scale
+        if rotate_y_deg != 0.0:
+            verts = verts @ rot_m.T
+
+        flat_idx = faces.reshape(-1)
+        tri_verts = verts[flat_idx]
+
+        # Fast pure-numpy face normals (avoids trimesh's slow scipy sparse fallback)
+        v0 = tri_verts[0::3]
+        v1 = tri_verts[1::3]
+        v2 = tri_verts[2::3]
+        fn = np.cross(v1 - v0, v2 - v0)
+        lens = np.linalg.norm(fn, axis=1, keepdims=True)
+        fn = np.where(lens > 1e-8, fn / np.maximum(lens, 1e-8), np.array([0.0, 1.0, 0.0], dtype=np.float32))
+        tri_normals = np.repeat(fn, 3, axis=0)
+
+        uv = getattr(getattr(mesh, "visual", None), "uv", None)
+        if uv is not None and len(uv) == len(verts):
+            tri_uvs = np.asarray(uv, dtype=np.float32)[flat_idx, :2]
+        else:
+            tri_uvs = np.zeros((len(tri_verts), 2), dtype=np.float32)
+
+        packed = np.hstack([tri_verts, tri_normals, tri_uvs]).astype(
+            np.float32, copy=False
+        )
+        tex_rgba, tex_size, base_color = _extract_material(mesh)
+        parts.append(
+            GlbMeshPart(
+                vertices=np.ascontiguousarray(packed),
+                texture_rgba=tex_rgba,
+                texture_size=tex_size,
+                base_color=base_color,
+            )
+        )
+    return parts

@@ -74,3 +74,14 @@ def test_all_story_waypoints_and_interactables_are_unobstructed() -> None:
             x = x1 + (x2 - x1) * t
             z = z1 + (z2 - z1) * t
             assert not state._collides_with_walls(x, z)
+
+
+def test_strafe_right_moves_positive_x_when_facing_negative_z() -> None:
+    world = WorldService()
+    world.stand_up()
+    start_x = world.snapshot().player.pos.x
+    world.move(forward=0.0, strafe=1.0, dt=0.5)
+    assert world.snapshot().player.pos.x > start_x + 1.0
+
+    world.move(forward=0.0, strafe=-1.0, dt=0.5, sprint=True)
+    assert world.snapshot().player.pos.x < start_x
