@@ -137,6 +137,13 @@ class WorldState:
         self.player.pos = Vec3(self.player.pos.x, 1.7, self.player.pos.z)
         self.player.roll_deg = 0.0
 
+    def is_facing_friend(self, tolerance_deg: float = 55.0) -> bool:
+        dx = self.friend_pos.x - self.player.pos.x
+        dz = self.friend_pos.z - self.player.pos.z
+        desired_yaw = math.degrees(math.atan2(dx, dz)) % 360.0
+        rel = abs((desired_yaw - self.player.yaw_deg + 180.0) % 360.0 - 180.0)
+        return rel <= tolerance_deg
+
     def toggle_fear_vision(self) -> bool:
         self.player.fear_vision = not self.player.fear_vision
         return self.player.fear_vision

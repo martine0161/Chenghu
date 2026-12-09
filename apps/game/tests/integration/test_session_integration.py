@@ -34,3 +34,21 @@ def test_session_stall_triggers_climax_and_capture() -> None:
     assert rumor_snap.outcome == GameOutcome.DEFEAT_CAUGHT
     assert audio.tension == 3
     assert "tiger_roar" in audio.cues_played
+
+
+def test_session_awakening_requires_looking_at_friend() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, started=False)
+    session.start()
+
+    # Turn 180 degrees away from friend
+    clock.advance(0.5)
+    session.step(dyaw=180.0)
+    session.interact()
+    assert session.snapshots()[0].outcome == GameOutcome.AWAKENING
+
+    # Turn back to face friend and interact
+    clock.advance(0.5)
+    session.step(dyaw=180.0)
+    session.interact()
+    assert session.snapshots()[0].outcome == GameOutcome.IN_PROGRESS
