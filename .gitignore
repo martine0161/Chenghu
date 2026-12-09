@@ -12,6 +12,14 @@ data/*.db
 data/*.json
 !data/.gitkeep
 
+# Local environment & logs
+.env
+.env.*
+*.log
+
+# Local AI/agent tracking
+odd/
+
 # OS / IDE
 .DS_Store
 Thumbs.db
