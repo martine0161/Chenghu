@@ -57,6 +57,13 @@ def synthesize_cue_pcm(cue_id: str, sample_rate: int = SAMPLE_RATE) -> np.ndarra
     return (np.clip(wave, -1.0, 1.0) * 14000).astype(np.int16)
 
 
+def adapt_pcm_for_channels(pcm: np.ndarray, channels: int) -> np.ndarray:
+    """Adapt mono 1D int16 PCM array to match stereo/multi-channel mixer."""
+    if channels <= 1 or pcm.ndim > 1:
+        return pcm
+    return np.column_stack([pcm] * channels)
+
+
 class NullAudioAdapter(AudioPort):
     """Silent adapter for headless tests."""
 
@@ -99,7 +106,7 @@ class PygameAudioAdapter(AudioPort):
             if path.exists():
                 sound = pygame.mixer.Sound(str(path))
             else:
-                sound = pygame.sndarray.make_sound(synthesize_cue_pcm(cue_id))
+                sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
                 sound.set_volume(0.45)
             self._cue_cache[cue_id] = sound
             sound.play()
@@ -115,8 +122,13 @@ class PygameAudioAdapter(AudioPort):
             self._tension_sound.play()
 
     @staticmethod
-    def _build_heartbeat_sound() -> pygame.mixer.Sound:
+    def _pcm_to_sound(pcm: np.ndarray) -> pygame.mixer.Sound:
+        mixer_cfg = pygame.mixer.get_init()
+        channels = mixer_cfg[2] if mixer_cfg is not None else 1
+        return pygame.sndarray.make_sound(adapt_pcm_for_channels(pcm, channels))
+
+    def _build_heartbeat_sound(self) -> pygame.mixer.Sound:
         t = np.linspace(0, 0.25, int(SAMPLE_RATE * 0.25), False)
         wave = np.sin(2 * np.pi * 55.0 * t) * np.exp(-12.0 * t)
         pcm = (wave * 16000).astype(np.int16)
-        return pygame.sndarray.make_sound(pcm)
+        return self._pcm_to_sound(pcm)
