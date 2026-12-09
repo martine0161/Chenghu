@@ -106,13 +106,12 @@ class OpenGLStoryRenderer:
         self.width = width
         self.height = height
         self.debug_mode = False
+        self._hidden = hidden
+        self._cursor_grabbed = False
         pygame.init()
         flags = pygame.DOUBLEBUF | pygame.OPENGL | (pygame.HIDDEN if hidden else 0)
         pygame.display.set_mode((width, height), flags)
         pygame.display.set_caption("CHENGHU — Tres personas hacen un tigre")
-        if not hidden:
-            pygame.event.set_grab(True)
-            pygame.mouse.set_visible(False)
 
         self._font_sm = pygame.font.SysFont("consolas", 15)
         self._font = pygame.font.SysFont("consolas", 19, bold=True)
@@ -230,6 +229,7 @@ class OpenGLStoryRenderer:
         tiger_pos: tuple[float, float, float],
         prompt_lines: list[str],
     ) -> None:
+        self._sync_cursor(started, outcome)
         self._apply_reactive_fog(belief_voices, fear_vision, outcome)
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
 
@@ -296,17 +296,83 @@ class OpenGLStoryRenderer:
             started=started,
             fear_vision=fear_vision,
             player_pos=player_pos,
+            yaw_deg=yaw_deg,
             belief_voices=belief_voices,
             remaining_sec=remaining_sec,
             climax_remaining_sec=climax_remaining_sec,
             debunked_count=debunked_count,
             total_sectors=total_sectors,
             outcome=outcome,
+            sector_states=sector_states,
+            layouts=layouts,
+            friend_pos=friend_pos,
+            gate_pos=gate_pos,
             tiger_stage=tiger_stage,
             tiger_pos=tiger_pos,
             prompt_lines=prompt_lines,
         )
         pygame.display.flip()
+
+    def _sync_cursor(self, started: bool, outcome: str) -> None:
+        if self._hidden:
+            return
+        ended = outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout")
+        should_grab = started and not ended
+        if should_grab != self._cursor_grabbed:
+            pygame.event.set_grab(should_grab)
+            pygame.mouse.set_visible(not should_grab)
+            self._cursor_grabbed = should_grab
+
+    @staticmethod
+    def _objective_compass_text(
+        *,
+        outcome: str,
+        player_pos: tuple[float, float, float],
+        yaw_deg: float,
+        sector_states: dict[str, str],
+        layouts: list[
+            tuple[
+                str,
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+            ]
+        ],
+        friend_pos: tuple[float, float, float],
+        gate_pos: tuple[float, float, float],
+    ) -> str | None:
+        target_label: str | None = None
+        target_pos: tuple[float, float, float] | None = None
+        if outcome == "awakening":
+            target_label, target_pos = "AMIGO", friend_pos
+        elif outcome == "climax_chase":
+            target_label, target_pos = "PORTÓN VERDE", gate_pos
+        elif outcome == "in_progress":
+            for sector_id, _, clue, _, witness in layouts:
+                st = sector_states.get(sector_id, "pending")
+                if st == "pending":
+                    target_label, target_pos = f"ESCENA ({sector_id.upper()})", clue
+                    break
+                if st == "clue_found":
+                    target_label, target_pos = f"TESTIGO ({sector_id.upper()})", witness
+                    break
+        if target_label is None or target_pos is None:
+            return None
+        dx = target_pos[0] - player_pos[0]
+        dz = target_pos[2] - player_pos[2]
+        dist = math.hypot(dx, dz)
+        desired_yaw = math.degrees(math.atan2(dx, dz)) % 360.0
+        rel = (desired_yaw - yaw_deg + 180.0) % 360.0 - 180.0
+        if abs(rel) <= 35.0:
+            arrow = "↑ ADELANTE"
+        elif abs(rel) >= 145.0:
+            arrow = "↓ ATRÁS"
+        elif rel > 0.0:
+            arrow = "← IZQUIERDA"
+        else:
+            arrow = "→ DERECHA"
+        return f"OBJETIVO: {target_label} {arrow} ({dist:.1f}m)"
 
     def _draw_lantern(
         self, lantern: tuple[float, float, float], color: tuple[float, float, float]
@@ -595,12 +661,25 @@ class OpenGLStoryRenderer:
         started: bool,
         fear_vision: bool,
         player_pos: tuple[float, float, float],
+        yaw_deg: float,
         belief_voices: int,
         remaining_sec: float,
         climax_remaining_sec: float,
         debunked_count: int,
         total_sectors: int,
         outcome: str,
+        sector_states: dict[str, str],
+        layouts: list[
+            tuple[
+                str,
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+            ]
+        ],
+        friend_pos: tuple[float, float, float],
+        gate_pos: tuple[float, float, float],
         tiger_stage: int,
         tiger_pos: tuple[float, float, float],
         prompt_lines: list[str],
@@ -629,6 +708,20 @@ class OpenGLStoryRenderer:
         controls = "WASD Mover | F Vista Miedo | E Usar | F3 Debug | R Reiniciar"
         c_surf = self._font_sm.render(controls, True, (180, 185, 200))
         self._hud_surface.blit(c_surf, (self.width - c_surf.get_width() - 18, 15))
+
+        compass = self._objective_compass_text(
+            outcome=outcome,
+            player_pos=player_pos,
+            yaw_deg=yaw_deg,
+            sector_states=sector_states,
+            layouts=layouts,
+            friend_pos=friend_pos,
+            gate_pos=gate_pos,
+        )
+        if compass:
+            comp_color = (90, 240, 170) if outcome == "climax_chase" else (245, 220, 130)
+            comp_surf = self._font_sm.render(compass, True, comp_color)
+            self._hud_surface.blit(comp_surf, ((self.width - comp_surf.get_width()) // 2, 52))
 
         if self.debug_mode:
             dbg = (

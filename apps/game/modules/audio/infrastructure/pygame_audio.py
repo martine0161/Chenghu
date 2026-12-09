@@ -1,4 +1,4 @@
-"""PyGame mixer audio adapter with procedural heartbeat fallback."""
+"""PyGame mixer audio adapter with procedural SFX & heartbeat synthesis fallback."""
 
 from __future__ import annotations
 
@@ -8,6 +8,53 @@ import numpy as np
 import pygame
 
 from ..domain.ports import AudioPort
+
+SAMPLE_RATE = 22050
+
+
+def synthesize_cue_pcm(cue_id: str, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
+    """Synthesize a lightweight mono int16 PCM waveform for any Story Mode cue."""
+    if cue_id == "fear_vision_on":
+        t = np.linspace(0.0, 0.30, int(sample_rate * 0.30), False)
+        freq = np.linspace(240.0, 520.0, t.size)
+        wave = np.sin(2.0 * np.pi * freq * t) * np.exp(-5.0 * t)
+    elif cue_id == "fear_vision_off":
+        t = np.linspace(0.0, 0.22, int(sample_rate * 0.22), False)
+        freq = np.linspace(440.0, 190.0, t.size)
+        wave = np.sin(2.0 * np.pi * freq * t) * np.exp(-7.0 * t)
+    elif cue_id == "clue_found":
+        t = np.linspace(0.0, 0.28, int(sample_rate * 0.28), False)
+        wave = (
+            0.6 * np.sin(2.0 * np.pi * 587.3 * t) + 0.4 * np.sin(2.0 * np.pi * 880.0 * t)
+        ) * np.exp(-6.0 * t)
+    elif cue_id.startswith("debunk_") or cue_id == "ending_victory_full":
+        t = np.linspace(0.0, 0.45, int(sample_rate * 0.45), False)
+        wave = (
+            0.4 * np.sin(2.0 * np.pi * 440.0 * t)
+            + 0.35 * np.sin(2.0 * np.pi * 554.4 * t)
+            + 0.25 * np.sin(2.0 * np.pi * 659.3 * t)
+        ) * np.exp(-3.5 * t)
+    elif cue_id == "tiger_roar" or cue_id == "ending_defeat_caught":
+        t = np.linspace(0.0, 0.65, int(sample_rate * 0.65), False)
+        rng = np.random.default_rng(seed=33)
+        growl = np.sin(2.0 * np.pi * np.linspace(110.0, 52.0, t.size) * t)
+        noise = rng.uniform(-0.35, 0.35, t.size)
+        wave = np.clip(0.75 * growl + noise, -1.0, 1.0) * np.exp(-2.4 * t)
+    elif cue_id == "tiger_shadow" or cue_id == "ending_victory_bitter":
+        t = np.linspace(0.0, 0.40, int(sample_rate * 0.40), False)
+        wave = (
+            0.55 * np.sin(2.0 * np.pi * 130.8 * t) + 0.45 * np.sin(2.0 * np.pi * 185.0 * t)
+        ) * np.exp(-4.0 * t)
+    elif cue_id == "ending_defeat_timeout":
+        t = np.linspace(0.0, 0.55, int(sample_rate * 0.55), False)
+        wave = (
+            0.6 * np.sin(2.0 * np.pi * 220.0 * t) + 0.4 * np.sin(2.0 * np.pi * 207.6 * t)
+        ) * np.exp(-3.0 * t)
+    else:
+        # Awakening, witness dialogue prompt, or generic soft chime
+        t = np.linspace(0.0, 0.20, int(sample_rate * 0.20), False)
+        wave = np.sin(2.0 * np.pi * 330.0 * t) * np.exp(-8.0 * t)
+    return (np.clip(wave, -1.0, 1.0) * 14000).astype(np.int16)
 
 
 class NullAudioAdapter(AudioPort):
@@ -25,16 +72,17 @@ class NullAudioAdapter(AudioPort):
 
 
 class PygameAudioAdapter(AudioPort):
-    """Plays .ogg voice cues from assets/audio and procedural tension cues."""
+    """Plays .ogg voice cues from assets/audio with procedural SFX fallback."""
 
     def __init__(self, audio_dir: Path | None = None) -> None:
         self._dir = audio_dir or (Path(__file__).resolve().parents[3] / "assets" / "audio")
         self._enabled = False
         self._tension_sound: pygame.mixer.Sound | None = None
+        self._cue_cache: dict[str, pygame.mixer.Sound] = {}
         self._current_voices = 1
         try:
             if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=22050, size=-16, channels=1, buffer=512)
+                pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=1, buffer=512)
             self._enabled = True
             self._tension_sound = self._build_heartbeat_sound()
         except pygame.error:
@@ -43,12 +91,20 @@ class PygameAudioAdapter(AudioPort):
     def play_cue(self, cue_id: str) -> None:
         if not self._enabled:
             return
+        if cue_id in self._cue_cache:
+            self._cue_cache[cue_id].play()
+            return
         path = self._dir / f"{cue_id}.ogg"
-        if path.exists():
-            try:
-                pygame.mixer.Sound(str(path)).play()
-            except pygame.error:
-                pass
+        try:
+            if path.exists():
+                sound = pygame.mixer.Sound(str(path))
+            else:
+                sound = pygame.sndarray.make_sound(synthesize_cue_pcm(cue_id))
+                sound.set_volume(0.45)
+            self._cue_cache[cue_id] = sound
+            sound.play()
+        except pygame.error:
+            pass
 
     def set_tension(self, voices: int) -> None:
         self._current_voices = voices
@@ -60,8 +116,7 @@ class PygameAudioAdapter(AudioPort):
 
     @staticmethod
     def _build_heartbeat_sound() -> pygame.mixer.Sound:
-        sr = 22050
-        t = np.linspace(0, 0.25, int(sr * 0.25), False)
+        t = np.linspace(0, 0.25, int(SAMPLE_RATE * 0.25), False)
         wave = np.sin(2 * np.pi * 55.0 * t) * np.exp(-12.0 * t)
         pcm = (wave * 16000).astype(np.int16)
         return pygame.sndarray.make_sound(pcm)
