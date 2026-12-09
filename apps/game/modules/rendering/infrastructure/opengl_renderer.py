@@ -22,15 +22,21 @@ from OpenGL.GL import (
     GL_FOG_MODE,
     GL_FRONT_AND_BACK,
     GL_LIGHT0,
+    GL_LIGHT1,
+    GL_LIGHT2,
+    GL_LIGHT3,
     GL_LIGHTING,
     GL_LINE_LOOP,
     GL_LINEAR,
+    GL_LINEAR_ATTENUATION,
     GL_LINES,
     GL_MODELVIEW,
     GL_NORMALIZE,
     GL_ONE_MINUS_SRC_ALPHA,
+    GL_POINTS,
     GL_POSITION,
     GL_PROJECTION,
+    GL_QUADRATIC_ATTENUATION,
     GL_QUADS,
     GL_REPEAT,
     GL_RGBA,
@@ -40,6 +46,7 @@ from OpenGL.GL import (
     GL_TEXTURE_MIN_FILTER,
     GL_TEXTURE_WRAP_S,
     GL_TEXTURE_WRAP_T,
+    GL_TRIANGLE_FAN,
     GL_TRIANGLES,
     GL_UNSIGNED_BYTE,
     glBegin,
@@ -60,12 +67,14 @@ from OpenGL.GL import (
     glFogi,
     glGenLists,
     glGenTextures,
+    glLightf,
     glLightfv,
     glLoadIdentity,
     glMatrixMode,
     glNewList,
     glNormal3f,
     glOrtho,
+    glPointSize,
     glPopMatrix,
     glPushMatrix,
     glRotatef,
@@ -132,6 +141,14 @@ class OpenGLStoryRenderer:
         self._list_bench = self._load_obj_display_list(
             ASSETS_DIR / "models" / "wooden_bench.obj", target_height=1.0
         )
+        self._stars: list[tuple[float, float, float]] = [
+            (
+                math.cos(i * 2.39996) * (25.0 + (i % 45)),
+                24.0 + (i % 18),
+                math.sin(i * 2.39996) * (35.0 + (i % 40)),
+            )
+            for i in range(140)
+        ]
 
         glViewport(0, 0, width, height)
         glEnable(GL_DEPTH_TEST)
@@ -247,12 +264,15 @@ class OpenGLStoryRenderer:
         glEnable(GL_LIGHTING)
         glEnable(GL_LIGHT0)
         glLightfv(GL_LIGHT0, GL_POSITION, (player_pos[0], 12.0, player_pos[2] + 6.0, 1.0))
+        self._apply_lantern_lights(layouts, sector_states)
 
+        self._draw_sky(outcome, belief_voices)
         self._draw_street_and_walls(walls)
         self._draw_gate(gate_pos)
         self._draw_street_props()
 
         # Friend NPC at market entrance
+        self._draw_blob_shadow(friend_pos[0], friend_pos[2], 0.7)
         self._draw_humanoid(
             friend_pos[0], friend_pos[2], (0.25, 0.78, 0.65), fear_vision, (0.2, 0.7, 1.0, 0.3)
         )
@@ -284,9 +304,14 @@ class OpenGLStoryRenderer:
             aura = AURA_COLORS.get(sector_id, (1.0, 0.3, 0.3, 0.3))
             if state == "debunked":
                 aura = (0.2, 0.85, 0.95, 0.2)
+            self._draw_blob_shadow(witness[0], witness[2], 0.7)
             self._draw_humanoid(witness[0], witness[2], color, fear_vision, aura)
 
+        if tiger_stage >= 2:
+            self._draw_blob_shadow(tiger_pos[0], tiger_pos[2], 1.45)
         self._draw_tiger_stage(tiger_stage, tiger_pos, player_pos, ticks)
+        for light_id in (GL_LIGHT1, GL_LIGHT2, GL_LIGHT3):
+            glDisable(light_id)
         glDisable(GL_LIGHTING)
 
         if self.debug_mode:
@@ -373,6 +398,74 @@ class OpenGLStoryRenderer:
         else:
             arrow = "→ DERECHA"
         return f"OBJETIVO: {target_label} {arrow} ({dist:.1f}m)"
+
+    def _apply_lantern_lights(
+        self,
+        layouts: list[
+            tuple[
+                str,
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+            ]
+        ],
+        sector_states: dict[str, str],
+    ) -> None:
+        light_ids = (GL_LIGHT1, GL_LIGHT2, GL_LIGHT3)
+        for light_id, (sector_id, lantern, _, _, _) in zip(light_ids, layouts, strict=False):
+            state = sector_states.get(sector_id, "pending")
+            col = STATE_COLORS.get(state, (1.0, 0.85, 0.5))
+            glEnable(light_id)
+            glLightfv(light_id, GL_POSITION, (lantern[0], 7.0, lantern[2], 1.0))
+            glLightfv(light_id, GL_DIFFUSE, (col[0] * 0.9, col[1] * 0.9, col[2] * 0.9, 1.0))
+            glLightf(light_id, GL_LINEAR_ATTENUATION, 0.08)
+            glLightf(light_id, GL_QUADRATIC_ATTENUATION, 0.015)
+
+    def _draw_sky(self, outcome: str, belief_voices: int) -> None:
+        glDisable(GL_LIGHTING)
+        glDisable(GL_FOG)
+        if outcome in ("victory_full", "victory_bitter"):
+            # Warm rising sun on the horizon at dawn
+            glColor3f(1.0, 0.78, 0.42)
+            self._draw_disc(0.0, 14.0, -58.0, 4.5, vertical=True)
+        else:
+            # Night starfield + dim moon (dims as rumor escalates)
+            glPointSize(2.0)
+            star_alpha = 0.85 if belief_voices <= 1 else 0.45
+            glColor3f(star_alpha, star_alpha, min(1.0, star_alpha + 0.1))
+            glBegin(GL_POINTS)
+            for sx, sy, sz in self._stars:
+                glVertex3f(sx, sy, sz)
+            glEnd()
+            moon_col = (0.85, 0.88, 0.95) if belief_voices < 3 else (0.85, 0.25, 0.22)
+            glColor3f(*moon_col)
+            self._draw_disc(-14.0, 26.0, -55.0, 2.4, vertical=True)
+        glEnable(GL_FOG)
+        glEnable(GL_LIGHTING)
+
+    def _draw_blob_shadow(self, cx: float, cz: float, radius: float) -> None:
+        glDisable(GL_LIGHTING)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glColor4f(0.02, 0.02, 0.04, 0.45)
+        self._draw_disc(cx, 0.02, cz, radius, vertical=False)
+        glDisable(GL_BLEND)
+        glEnable(GL_LIGHTING)
+
+    @staticmethod
+    def _draw_disc(
+        cx: float, cy: float, cz: float, radius: float, *, vertical: bool
+    ) -> None:
+        glBegin(GL_TRIANGLE_FAN)
+        glVertex3f(cx, cy, cz)
+        for i in range(21):
+            a = (i / 20.0) * math.tau
+            if vertical:
+                glVertex3f(cx + math.cos(a) * radius, cy + math.sin(a) * radius, cz)
+            else:
+                glVertex3f(cx + math.cos(a) * radius, cy, cz + math.sin(a) * radius)
+        glEnd()
 
     def _draw_lantern(
         self, lantern: tuple[float, float, float], color: tuple[float, float, float]
