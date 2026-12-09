@@ -1,0 +1,1102 @@
+"""ModernGL (OpenGL 3.3 Core) 3D Story Renderer with GLSL shaders, .glb meshes, FBO bloom & UI."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+import moderngl
+import numpy as np
+import pygame
+from PIL import Image
+from pyglm import glm
+
+from .glb_loader import load_glb_parts
+
+ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
+GLB_DIR = ASSETS_DIR / "models" / "glb"
+IMG_DIR = ASSETS_DIR / "images"
+PORTRAIT_DIR = IMG_DIR / "portraits"
+
+STATE_COLORS: dict[str, tuple[float, float, float]] = {
+    "pending": (1.0, 0.68, 0.22),
+    "clue_found": (0.98, 0.96, 0.45),
+    "debunked": (0.22, 0.90, 0.98),
+    "panicked": (1.0, 0.18, 0.20),
+}
+
+AURA_RGB: dict[str, tuple[float, float, float]] = {
+    "prejudice": (1.0, 0.84, 0.20),
+    "gossip": (1.0, 0.22, 0.24),
+    "condemnation": (0.76, 0.30, 1.0),
+    "friend": (0.25, 0.85, 0.95),
+}
+
+SCENE_VERT = """
+#version 330 core
+in vec3 in_pos;
+in vec3 in_norm;
+in vec2 in_uv;
+
+uniform mat4 u_model;
+uniform mat4 u_view;
+uniform mat4 u_proj;
+
+out vec3 v_world_pos;
+out vec3 v_normal;
+out vec2 v_uv;
+
+void main() {
+    vec4 wp = u_model * vec4(in_pos, 1.0);
+    v_world_pos = wp.xyz;
+    v_normal = normalize(mat3(transpose(inverse(u_model))) * in_norm);
+    v_uv = in_uv;
+    gl_Position = u_proj * u_view * wp;
+}
+"""
+
+SCENE_FRAG = """
+#version 330 core
+in vec3 v_world_pos;
+in vec3 v_normal;
+in vec2 v_uv;
+
+uniform sampler2D u_tex;
+uniform int u_has_tex;
+uniform vec4 u_base_color;
+uniform vec3 u_cam_pos;
+uniform vec3 u_fog_color;
+uniform float u_fog_density;
+uniform vec3 u_ambient_sky;
+uniform vec3 u_ambient_ground;
+uniform vec3 u_sun_dir;
+uniform vec3 u_sun_col;
+uniform vec3 u_light_pos[3];
+uniform vec3 u_light_col[3];
+uniform float u_emissive;
+uniform vec3 u_rim_color;
+uniform float u_rim_power;
+uniform float u_uv_scale;
+
+out vec4 f_color;
+
+void main() {
+    vec4 tex_col = u_has_tex == 1 ? texture(u_tex, v_uv * u_uv_scale) : vec4(1.0);
+    vec3 albedo = tex_col.rgb * u_base_color.rgb;
+    float alpha = tex_col.a * u_base_color.a;
+    if (alpha < 0.05) discard;
+
+    vec3 N = normalize(v_normal);
+    vec3 V = normalize(u_cam_pos - v_world_pos);
+
+    // Hemisphere ambient + directional moonlight/dawn
+    float hemi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 lighting = mix(u_ambient_ground, u_ambient_sky, hemi);
+    float ndl = max(dot(N, normalize(u_sun_dir)), 0.0);
+    lighting += u_sun_col * ndl;
+
+    // 3 attenuated lantern point lights with Blinn-Phong specular
+    for (int i = 0; i < 3; i++) {
+        vec3 to_l = u_light_pos[i] - v_world_pos;
+        float dist = length(to_l);
+        vec3 L = to_l / max(dist, 0.001);
+        float atten = 1.0 / (1.0 + 0.07 * dist + 0.018 * dist * dist);
+        float diff = max(dot(N, L), 0.0);
+        vec3 H = normalize(L + V);
+        float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.35;
+        lighting += u_light_col[i] * (diff + spec) * atten * 2.2;
+    }
+
+    // Subtle player torchlight so foreground is always legible
+    vec3 to_cam = u_cam_pos - v_world_pos;
+    float cdist = length(to_cam);
+    float catten = 1.0 / (1.0 + 0.14 * cdist + 0.03 * cdist * cdist);
+    lighting += vec3(0.45, 0.42, 0.38) * max(dot(N, V), 0.0) * catten;
+
+    vec3 lit = albedo * lighting + albedo * u_emissive;
+
+    // Fresnel rim lighting for Fear Vision auras & Spectral Tiger
+    if (u_rim_power > 0.0) {
+        float rim = pow(1.0 - max(dot(N, V), 0.0), u_rim_power);
+        lit += u_rim_color * rim * 1.65;
+    }
+
+    // Exponential squared atmospheric fog
+    float fog_factor = clamp(exp(-pow(cdist * u_fog_density, 2.0)), 0.0, 1.0);
+    vec3 final_col = mix(u_fog_color, lit, fog_factor);
+    f_color = vec4(final_col, alpha);
+}
+"""
+
+PARTICLE_VERT = """
+#version 330 core
+in vec3 in_pos;
+in float in_phase;
+uniform mat4 u_view;
+uniform mat4 u_proj;
+uniform float u_time;
+out float v_alpha;
+void main() {
+    vec3 p = in_pos;
+    p.y += mod(u_time * 0.45 + in_phase * 5.0, 7.0);
+    p.x += sin(u_time * 0.8 + in_phase * 12.0) * 0.35;
+    vec4 vp = u_view * vec4(p, 1.0);
+    gl_Position = u_proj * vp;
+    gl_PointSize = clamp(26.0 / max(-vp.z, 1.0), 2.0, 9.0);
+    v_alpha = 0.35 + 0.45 * sin(u_time * 2.2 + in_phase * 6.2831);
+}
+"""
+
+PARTICLE_FRAG = """
+#version 330 core
+in float v_alpha;
+uniform vec3 u_color;
+out vec4 f_color;
+void main() {
+    float d = length(gl_PointCoord - vec2(0.5));
+    if (d > 0.5) discard;
+    float soft = smoothstep(0.5, 0.05, d);
+    f_color = vec4(u_color * 1.5, soft * v_alpha);
+}
+"""
+
+POST_VERT = """
+#version 330 core
+in vec2 in_pos;
+in vec2 in_uv;
+out vec2 v_uv;
+void main() {
+    v_uv = in_uv;
+    gl_Position = vec4(in_pos, 0.0, 1.0);
+}
+"""
+
+POST_FRAG = """
+#version 330 core
+in vec2 v_uv;
+uniform sampler2D u_scene;
+uniform float u_time;
+uniform float u_fear_vision;
+uniform float u_dizzy;
+uniform float u_panic;
+out vec4 f_color;
+
+vec3 sample_bloom(vec2 uv) {
+    vec2 px = vec2(1.0 / 640.0, 1.0 / 360.0);
+    vec3 acc = vec3(0.0);
+    for (int x = -2; x <= 2; x++) {
+        for (int y = -2; y <= 2; y++) {
+            vec3 c = texture(u_scene, uv + vec2(x, y) * px * 2.2).rgb;
+            float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            acc += c * smoothstep(0.58, 1.25, lum);
+        }
+    }
+    return acc / 25.0;
+}
+
+void main() {
+    vec2 uv = v_uv;
+    vec2 centered = uv - 0.5;
+    float dist = length(centered);
+
+    // Dizzy sway + soft blur during awakening
+    if (u_dizzy > 0.01) {
+        uv += vec2(sin(u_time * 3.0 + uv.y * 8.0), cos(u_time * 2.4)) * 0.008 * u_dizzy;
+    }
+
+    // Chromatic aberration when Fear Vision or panic is active
+    float chroma = (0.0038 * u_fear_vision + 0.002 * u_panic) * dist;
+    vec3 col;
+    col.r = texture(u_scene, uv + vec2(chroma, 0.0)).r;
+    col.g = texture(u_scene, uv).g;
+    col.b = texture(u_scene, uv - vec2(chroma, 0.0)).b;
+
+    if (u_dizzy > 0.01) {
+        vec3 blur = (
+            texture(u_scene, uv + vec2(0.004, 0.003) * u_dizzy).rgb
+            + texture(u_scene, uv - vec2(0.004, 0.003) * u_dizzy).rgb
+        ) * 0.5;
+        col = mix(col, blur, 0.55 * u_dizzy);
+    }
+
+    // Soft multi-tap bloom on lanterns, auras & tiger eyes
+    col += sample_bloom(uv) * (0.65 + 0.35 * u_fear_vision);
+
+    // Fear Vision indigo tint + radial scan pulse
+    if (u_fear_vision > 0.01) {
+        float pulse = 0.5 + 0.5 * sin(dist * 18.0 - u_time * 4.0);
+        col = mix(col, col * vec3(0.75, 0.85, 1.35) + vec3(0.02, 0.03, 0.09) * pulse, 0.45 * u_fear_vision);
+    }
+
+    // Dynamic vignette (dark moody -> pulsing crimson under panic)
+    float vig = smoothstep(0.88, 0.25, dist);
+    col *= mix(0.42, 1.0, vig);
+    if (u_panic > 0.01) {
+        float beat = 0.5 + 0.5 * sin(u_time * (5.5 + u_panic * 4.0));
+        float edge = smoothstep(0.32, 0.82, dist);
+        col = mix(col, vec3(0.72, 0.04, 0.06), edge * u_panic * (0.28 + 0.22 * beat));
+    }
+
+    // ACES Filmic tone mapping
+    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    f_color = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+"""
+
+HUD_FRAG = """
+#version 330 core
+in vec2 v_uv;
+uniform sampler2D u_hud;
+out vec4 f_color;
+void main() {
+    f_color = texture(u_hud, v_uv);
+}
+"""
+
+
+@dataclass
+class _GpuPart:
+    vao: moderngl.VertexArray
+    texture: moderngl.Texture | None
+    base_color: tuple[float, float, float, float]
+
+
+def _make_box_vertices(sx: float, sy: float, sz: float) -> np.ndarray:
+    hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+    faces = [
+        ((0, 0, 1), [(-hx, -hy, hz, 0, 0), (hx, -hy, hz, 1, 0), (hx, hy, hz, 1, 1), (-hx, hy, hz, 0, 1)]),
+        ((0, 0, -1), [(hx, -hy, -hz, 0, 0), (-hx, -hy, -hz, 1, 0), (-hx, hy, -hz, 1, 1), (hx, hy, -hz, 0, 1)]),
+        ((-1, 0, 0), [(-hx, -hy, -hz, 0, 0), (-hx, -hy, hz, 1, 0), (-hx, hy, hz, 1, 1), (-hx, hy, -hz, 0, 1)]),
+        ((1, 0, 0), [(hx, -hy, hz, 0, 0), (hx, -hy, -hz, 1, 0), (hx, hy, -hz, 1, 1), (hx, hy, hz, 0, 1)]),
+        ((0, 1, 0), [(-hx, hy, hz, 0, 0), (hx, hy, hz, 1, 0), (hx, hy, -hz, 1, 1), (-hx, hy, -hz, 0, 1)]),
+        ((0, -1, 0), [(-hx, -hy, -hz, 0, 0), (hx, -hy, -hz, 1, 0), (hx, -hy, hz, 1, 1), (-hx, -hy, hz, 0, 1)]),
+    ]
+    rows: list[tuple[float, ...]] = []
+    for (nx, ny, nz), q in faces:
+        for idx in (0, 1, 2, 0, 2, 3):
+            px, py, pz, u, v = q[idx]
+            rows.append((px, py, pz, float(nx), float(ny), float(nz), float(u), float(v)))
+    return np.asarray(rows, dtype=np.float32)
+
+
+def _make_plane_vertices(w: float, d: float) -> np.ndarray:
+    hw, hd = w * 0.5, d * 0.5
+    pts = [
+        (-hw, 0.0, hd, 0.0, 1.0, 0.0, 0.0, 0.0),
+        (hw, 0.0, hd, 0.0, 1.0, 0.0, 1.0, 0.0),
+        (hw, 0.0, -hd, 0.0, 1.0, 0.0, 1.0, 1.0),
+        (-hw, 0.0, hd, 0.0, 1.0, 0.0, 0.0, 0.0),
+        (hw, 0.0, -hd, 0.0, 1.0, 0.0, 1.0, 1.0),
+        (-hw, 0.0, -hd, 0.0, 1.0, 0.0, 0.0, 1.0),
+    ]
+    return np.asarray(pts, dtype=np.float32)
+
+
+class ModernGLStoryRenderer:
+    """OpenGL 3.3 Core Story Mode renderer with GLB models, FBO post-FX, and illustrated UI."""
+
+    def __init__(
+        self, width: int = 1280, height: int = 720, *, hidden: bool = False
+    ) -> None:
+        self.width = width
+        self.height = height
+        self.debug_mode = False
+        self._hidden = hidden
+        self._cursor_grabbed = False
+        self._fov = 70.0
+        self._dialogue_reveal = 0.0
+        self._last_dialogue_key = ""
+
+        pygame.init()
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
+        pygame.display.gl_set_attribute(
+            pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE
+        )
+        flags = pygame.DOUBLEBUF | pygame.OPENGL | (pygame.HIDDEN if hidden else 0)
+        pygame.display.set_mode((width, height), flags)
+        pygame.display.set_caption("CHENGHU — Tres personas hacen un tigre")
+
+        self.ctx = moderngl.create_context()
+        self.ctx.enable(moderngl.DEPTH_TEST | moderngl.BLEND)
+        self.ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
+
+        self._scene_prog = self.ctx.program(vertex_shader=SCENE_VERT, fragment_shader=SCENE_FRAG)
+        self._particle_prog = self.ctx.program(
+            vertex_shader=PARTICLE_VERT, fragment_shader=PARTICLE_FRAG
+        )
+        self._post_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=POST_FRAG)
+        self._hud_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=HUD_FRAG)
+
+        # Offscreen FBO for Bloom / Fear Vision / Vignette / Dizzy post-processing
+        self._fbo_color = self.ctx.texture((width, height), 4, dtype="f2")
+        self._fbo_color.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self._fbo_depth = self.ctx.depth_renderbuffer((width, height))
+        self._fbo = self.ctx.framebuffer([self._fbo_color], self._fbo_depth)
+
+        quad = np.asarray(
+            [-1, -1, 0, 0, 1, -1, 1, 0, 1, 1, 1, 1, -1, -1, 0, 0, 1, 1, 1, 1, -1, 1, 0, 1],
+            dtype=np.float32,
+        )
+        q_vbo = self.ctx.buffer(quad.tobytes())
+        self._post_vao = self.ctx.vertex_array(self._post_prog, [(q_vbo, "2f 2f", "in_pos", "in_uv")])
+        self._hud_vao = self.ctx.vertex_array(self._hud_prog, [(q_vbo, "2f 2f", "in_pos", "in_uv")])
+
+        # Base geometry VAOs
+        self._unit_box = self._upload_raw_verts(_make_box_vertices(1.0, 1.0, 1.0))
+        self._ground_plane = self._upload_raw_verts(_make_plane_vertices(22.0, 58.0))
+
+        # GPU particle buffer (220 floating night embers / sunrise motes)
+        rng = np.random.default_rng(42)
+        p_data = np.column_stack(
+            [
+                rng.uniform(-9.0, 9.0, 220),
+                rng.uniform(0.2, 2.0, 220),
+                rng.uniform(-25.0, 23.0, 220),
+                rng.uniform(0.0, 1.0, 220),
+            ]
+        ).astype(np.float32)
+        p_vbo = self.ctx.buffer(p_data.tobytes())
+        self._particle_vao = self.ctx.vertex_array(
+            self._particle_prog, [(p_vbo, "3f 1f", "in_pos", "in_phase")]
+        )
+
+        # Textures
+        self._tex_street = self._load_texture(IMG_DIR / "street_cobble.jpg")
+        self._tex_wall = self._load_texture(IMG_DIR / "wall_stucco.jpg")
+        self._tex_wood = self._load_texture(IMG_DIR / "stall_wood.jpg")
+
+        # Real CC0 .glb 3D models (zero Minecraft cubes!)
+        self._mesh_tiger = self._load_glb_model(
+            GLB_DIR
+            / "threedassets-exotic-wildlife-hd-bengal-tiger-prowling-b1de9790"
+            / "exotic-wildlife-hd-bengal-tiger-prowling-b1de9790.glb",
+            target_height=1.55,
+        )
+        self._mesh_stall_a = self._load_glb_model(
+            GLB_DIR / "polyfork-market-stall-9d0b29" / "market-stall-9d0b29.glb",
+            target_height=3.6,
+        )
+        self._mesh_stall_b = self._load_glb_model(
+            GLB_DIR / "grab3d-fish-market-stall" / "fish-market-stall-light.glb",
+            target_height=3.6,
+        )
+        self._mesh_lantern = self._load_glb_model(
+            GLB_DIR
+            / "threedassets-lantern-watch-hanging-wall-lantern"
+            / "lantern-watch-hanging-wall-lantern.glb",
+            target_height=1.25,
+        )
+        self._mesh_char_a = self._load_glb_model(
+            GLB_DIR / "polyfork-family-traveller-9af47e" / "family-traveller-9af47e.glb",
+            target_height=1.85,
+        )
+        self._mesh_char_b = self._load_glb_model(
+            GLB_DIR
+            / "threedassets-frontier-courier-character"
+            / "frontier-courier-character.glb",
+            target_height=1.85,
+        )
+
+        # Typography & illustrated UI assets
+        self._font_xs = pygame.font.SysFont("segoeui,arial", 15)
+        self._font_sm = pygame.font.SysFont("segoeui,arial", 18, bold=True)
+        self._font_md = pygame.font.SysFont("georgia,serif", 22, bold=True)
+        self._font_lg = pygame.font.SysFont("georgia,serif", 38, bold=True)
+        self._hud_surface = pygame.Surface((width, height), pygame.SRCALPHA)
+        self._hud_tex = self.ctx.texture((width, height), 4)
+        self._hud_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+
+        self._title_art = self._load_ui_image(IMG_DIR / "title_bg.png", (width, height))
+        self._portraits: dict[str, pygame.Surface | None] = {
+            "friend": self._load_ui_image(PORTRAIT_DIR / "portrait_friend.png", (170, 170)),
+            "prejudice": self._load_ui_image(PORTRAIT_DIR / "portrait_prejudice.png", (170, 170)),
+            "gossip": self._load_ui_image(PORTRAIT_DIR / "portrait_gossip.png", (170, 170)),
+            "condemnation": self._load_ui_image(
+                PORTRAIT_DIR / "portrait_condemnation.png", (170, 170)
+            ),
+        }
+
+    def toggle_debug(self) -> bool:
+        self.debug_mode = not self.debug_mode
+        return self.debug_mode
+
+    def _upload_raw_verts(self, verts: np.ndarray) -> moderngl.VertexArray:
+        vbo = self.ctx.buffer(np.ascontiguousarray(verts, dtype=np.float32).tobytes())
+        return self.ctx.vertex_array(
+            self._scene_prog, [(vbo, "3f 3f 2f", "in_pos", "in_norm", "in_uv")]
+        )
+
+    def _load_texture(self, path: Path) -> moderngl.Texture | None:
+        if not path.exists():
+            return None
+        try:
+            img = Image.open(path).convert("RGBA").transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+            tex = self.ctx.texture(img.size, 4, img.tobytes())
+            tex.build_mipmaps()
+            tex.repeat_x = True
+            tex.repeat_y = True
+            tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            return tex
+        except OSError:
+            return None
+
+    def _load_glb_model(self, path: Path, *, target_height: float) -> list[_GpuPart]:
+        if not path.exists():
+            return []
+        try:
+            parts = load_glb_parts(path, target_height=target_height)
+            gpu_parts: list[_GpuPart] = []
+            for p in parts:
+                vao = self._upload_raw_verts(p.vertices)
+                tex: moderngl.Texture | None = None
+                if p.texture_rgba is not None and p.texture_size is not None:
+                    tex = self.ctx.texture(p.texture_size, 4, p.texture_rgba)
+                    tex.build_mipmaps()
+                    tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+                gpu_parts.append(_GpuPart(vao=vao, texture=tex, base_color=p.base_color))
+            return gpu_parts
+        except (OSError, ValueError, KeyError, RuntimeError):
+            return []
+
+    @staticmethod
+    def _load_ui_image(path: Path, size: tuple[int, int]) -> pygame.Surface | None:
+        if not path.exists():
+            return None
+        try:
+            surf = pygame.image.load(str(path)).convert_alpha()
+            return pygame.transform.smoothscale(surf, size)
+        except pygame.error:
+            return None
+
+    def _sync_cursor(self, started: bool, outcome: str) -> None:
+        if self._hidden:
+            return
+        ended = outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout")
+        should_grab = started and not ended
+        if should_grab != self._cursor_grabbed:
+            pygame.event.set_grab(should_grab)
+            pygame.mouse.set_visible(not should_grab)
+            self._cursor_grabbed = should_grab
+
+    def _draw_mesh_parts(
+        self,
+        parts: list[_GpuPart],
+        model: glm.mat4,
+        *,
+        tint: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+        emissive: float = 0.0,
+        rim_color: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        rim_power: float = 0.0,
+    ) -> None:
+        self._scene_prog["u_model"].write(bytes(model))
+        self._scene_prog["u_emissive"].value = emissive
+        self._scene_prog["u_rim_color"].value = rim_color
+        self._scene_prog["u_rim_power"].value = rim_power
+        self._scene_prog["u_uv_scale"].value = 1.0
+        for part in parts:
+            col = (
+                part.base_color[0] * tint[0],
+                part.base_color[1] * tint[1],
+                part.base_color[2] * tint[2],
+                part.base_color[3] * tint[3],
+            )
+            self._scene_prog["u_base_color"].value = col
+            if part.texture is not None:
+                part.texture.use(0)
+                self._scene_prog["u_has_tex"].value = 1
+            else:
+                self._scene_prog["u_has_tex"].value = 0
+            part.vao.render(moderngl.TRIANGLES)
+
+    def _draw_box(
+        self,
+        cx: float,
+        cy: float,
+        cz: float,
+        sx: float,
+        sy: float,
+        sz: float,
+        color: tuple[float, float, float, float],
+        *,
+        tex: moderngl.Texture | None = None,
+        uv_scale: float = 1.0,
+        emissive: float = 0.0,
+        rim_color: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        rim_power: float = 0.0,
+    ) -> None:
+        m = glm.translate(glm.mat4(1.0), glm.vec3(cx, cy, cz))
+        m = glm.scale(m, glm.vec3(sx, sy, sz))
+        self._scene_prog["u_model"].write(bytes(m))
+        self._scene_prog["u_base_color"].value = color
+        self._scene_prog["u_emissive"].value = emissive
+        self._scene_prog["u_rim_color"].value = rim_color
+        self._scene_prog["u_rim_power"].value = rim_power
+        self._scene_prog["u_uv_scale"].value = uv_scale
+        if tex is not None:
+            tex.use(0)
+            self._scene_prog["u_has_tex"].value = 1
+        else:
+            self._scene_prog["u_has_tex"].value = 0
+        self._unit_box.render(moderngl.TRIANGLES)
+
+    def render(
+        self,
+        *,
+        started: bool,
+        fear_vision: bool,
+        player_pos: tuple[float, float, float],
+        yaw_deg: float,
+        pitch_deg: float,
+        roll_deg: float,
+        belief_voices: int,
+        remaining_sec: float,
+        climax_remaining_sec: float,
+        debunked_count: int,
+        total_sectors: int,
+        outcome: str,
+        sector_states: dict[str, str],
+        layouts: list[
+            tuple[
+                str,
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+            ]
+        ],
+        walls: list[tuple[float, float, float, float, float]],
+        friend_pos: tuple[float, float, float],
+        gate_pos: tuple[float, float, float],
+        tiger_stage: int,
+        tiger_pos: tuple[float, float, float],
+        prompt_lines: list[str],
+        active_dialogue_sector: str | None = None,
+        has_nearby_target: bool = False,
+    ) -> None:
+        self._sync_cursor(started, outcome)
+        ticks_s = pygame.time.get_ticks() * 0.001
+
+        # Smooth cinematic FOV zoom when interrogating a witness
+        target_fov = 54.0 if active_dialogue_sector is not None else 70.0
+        self._fov += (target_fov - self._fov) * 0.14
+
+        # Atmosphere colors
+        if outcome in ("victory_full", "victory_bitter"):
+            fog_col = (0.42, 0.30, 0.22)
+            fog_dens = 0.016
+            amb_sky, amb_gnd = (0.65, 0.52, 0.40), (0.28, 0.22, 0.18)
+            sun_col = (1.0, 0.82, 0.55)
+        elif fear_vision:
+            fog_col = (0.05, 0.04, 0.16)
+            fog_dens = 0.028
+            amb_sky, amb_gnd = (0.20, 0.18, 0.42), (0.08, 0.06, 0.16)
+            sun_col = (0.35, 0.45, 0.85)
+        elif belief_voices == 2:
+            fog_col = (0.18, 0.04, 0.06)
+            fog_dens = 0.045
+            amb_sky, amb_gnd = (0.30, 0.12, 0.15), (0.12, 0.05, 0.06)
+            sun_col = (0.55, 0.28, 0.30)
+        elif belief_voices >= 3:
+            fog_col = (0.11, 0.01, 0.02)
+            fog_dens = 0.062
+            amb_sky, amb_gnd = (0.22, 0.05, 0.06), (0.08, 0.02, 0.02)
+            sun_col = (0.65, 0.18, 0.15)
+        else:
+            fog_col = (0.04, 0.06, 0.13)
+            fog_dens = 0.028
+            amb_sky, amb_gnd = (0.22, 0.28, 0.45), (0.10, 0.10, 0.14)
+            sun_col = (0.42, 0.50, 0.72)
+
+        # Camera matrices (matches WorldState yaw/pitch/roll)
+        proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 140.0)
+        view = glm.mat4(1.0)
+        view = glm.rotate(view, glm.radians(roll_deg), glm.vec3(0, 0, 1))
+        view = glm.rotate(view, glm.radians(-pitch_deg), glm.vec3(1, 0, 0))
+        view = glm.rotate(view, glm.radians(180.0 - yaw_deg), glm.vec3(0, 1, 0))
+        view = glm.translate(view, glm.vec3(-player_pos[0], -player_pos[1], -player_pos[2]))
+
+        # Pass 1: Render 3D scene to FBO
+        self._fbo.use()
+        self.ctx.enable(moderngl.DEPTH_TEST)
+        self.ctx.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
+
+        self._scene_prog["u_proj"].write(bytes(proj))
+        self._scene_prog["u_view"].write(bytes(view))
+        self._scene_prog["u_cam_pos"].value = player_pos
+        self._scene_prog["u_fog_color"].value = fog_col
+        self._scene_prog["u_fog_density"].value = fog_dens
+        self._scene_prog["u_ambient_sky"].value = amb_sky
+        self._scene_prog["u_ambient_ground"].value = amb_gnd
+        self._scene_prog["u_sun_dir"].value = (0.25, 0.85, -0.45)
+        self._scene_prog["u_sun_col"].value = sun_col
+
+        light_positions: list[tuple[float, float, float]] = []
+        light_colors: list[tuple[float, float, float]] = []
+        for sector_id, lantern, _, _, _ in layouts[:3]:
+            st = sector_states.get(sector_id, "pending")
+            light_positions.append((lantern[0], 4.2, lantern[2]))
+            light_colors.append(STATE_COLORS.get(st, (1.0, 0.75, 0.3)))
+        while len(light_positions) < 3:
+            light_positions.append((0.0, 5.0, 0.0))
+            light_colors.append((0.0, 0.0, 0.0))
+        self._scene_prog["u_light_pos"].value = light_positions
+        self._scene_prog["u_light_col"].value = light_colors
+
+        # Cobblestone ground & perimeter walls
+        gm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, -1.0))
+        self._scene_prog["u_model"].write(bytes(gm))
+        self._scene_prog["u_base_color"].value = (0.78, 0.78, 0.82, 1.0)
+        self._scene_prog["u_emissive"].value = 0.0
+        self._scene_prog["u_rim_power"].value = 0.0
+        self._scene_prog["u_uv_scale"].value = 10.0
+        if self._tex_street is not None:
+            self._tex_street.use(0)
+            self._scene_prog["u_has_tex"].value = 1
+        else:
+            self._scene_prog["u_has_tex"].value = 0
+        self._ground_plane.render(moderngl.TRIANGLES)
+
+        self._draw_box(0.0, 2.5, -28.0, 22.0, 5.0, 1.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=4.0)
+        self._draw_box(-9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
+        self._draw_box(9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
+
+        # Market stalls (real .glb models replacing cubes!)
+        for idx, (cx, cz, sx, sz, h) in enumerate(walls):
+            stall_mesh = self._mesh_stall_a if idx % 2 == 0 else (self._mesh_stall_b or self._mesh_stall_a)
+            if stall_mesh:
+                rot_y = 90.0 if cx < 0 else -90.0
+                sm = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
+                sm = glm.rotate(sm, glm.radians(rot_y), glm.vec3(0, 1, 0))
+                self._draw_mesh_parts(stall_mesh, sm)
+            else:
+                self._draw_box(cx, h * 0.5, cz, sx, h, sz, (0.65, 0.55, 0.45, 1.0), tex=self._tex_wood, uv_scale=2.0)
+
+        # Green Exit Gate
+        gx, _, gz = gate_pos
+        gate_col = (0.18, 0.92, 0.58, 1.0)
+        self._draw_box(gx - 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
+        self._draw_box(gx + 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
+        self._draw_box(gx, 4.6, gz, 5.0, 0.55, 0.7, gate_col, emissive=0.65)
+
+        # Friend character (real .glb)
+        self._draw_character(
+            friend_pos[0],
+            friend_pos[2],
+            face_pos=player_pos,
+            mesh=self._mesh_char_a,
+            aura=AURA_RGB["friend"],
+            fear_vision=fear_vision,
+            bob=math.sin(ticks_s * 2.1) * 0.03,
+        )
+
+        # 3 Scenes: Lanterns, Clues/Decoys, Witnesses
+        for idx, (sector_id, lantern, clue, decoy, witness) in enumerate(layouts):
+            st = sector_states.get(sector_id, "pending")
+            lcol = STATE_COLORS.get(st, (1.0, 0.8, 0.3))
+            # Tall wooden lantern post + real .glb lantern + glowing emissive core
+            self._draw_box(lantern[0], 2.2, lantern[2], 0.22, 4.4, 0.22, (0.28, 0.22, 0.18, 1.0))
+            if self._mesh_lantern:
+                lm = glm.translate(glm.mat4(1.0), glm.vec3(lantern[0], 3.7, lantern[2]))
+                self._draw_mesh_parts(self._mesh_lantern, lm, emissive=0.25)
+            self._draw_box(lantern[0], 4.25, lantern[2], 0.35, 0.45, 0.35, (*lcol, 1.0), emissive=1.35)
+
+            if st == "pending":
+                bob = 0.75 + 0.10 * math.sin(ticks_s * 3.2 + idx)
+                if fear_vision:
+                    self._draw_box(
+                        clue[0], bob, clue[2], 0.52, 0.52, 0.52,
+                        (0.25, 1.0, 0.92, 1.0), emissive=0.95, rim_color=(0.2, 1.0, 0.95), rim_power=2.2
+                    )
+                    self._draw_box(decoy[0], bob, decoy[2], 0.52, 0.52, 0.52, (0.35, 0.32, 0.40, 1.0))
+                else:
+                    self._draw_box(clue[0], bob, clue[2], 0.52, 0.52, 0.52, (0.55, 0.52, 0.48, 1.0))
+                    self._draw_box(decoy[0], bob, decoy[2], 0.52, 0.52, 0.52, (0.55, 0.52, 0.48, 1.0))
+
+            w_mesh = self._mesh_char_b if idx == 1 else (self._mesh_char_a or self._mesh_char_b)
+            w_aura = (0.22, 0.92, 0.98) if st == "debunked" else AURA_RGB.get(sector_id, (1.0, 0.3, 0.3))
+            self._draw_character(
+                witness[0],
+                witness[2],
+                face_pos=player_pos,
+                mesh=w_mesh,
+                aura=w_aura,
+                fear_vision=fear_vision,
+                bob=math.sin(ticks_s * 2.5 + idx) * 0.03,
+            )
+
+        # Real 3D Bengal Tiger (3 stages of materialization!)
+        self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
+
+        # GPU Floating Particles (night embers / dawn golden motes)
+        self.ctx.depth_mask = False
+        self._particle_prog["u_proj"].write(bytes(proj))
+        self._particle_prog["u_view"].write(bytes(view))
+        self._particle_prog["u_time"].value = ticks_s
+        p_col = (1.0, 0.85, 0.45) if outcome in ("victory_full", "victory_bitter") else (0.95, 0.65, 0.30)
+        if fear_vision:
+            p_col = (0.35, 0.92, 1.0)
+        self._particle_prog["u_color"].value = p_col
+        self._particle_vao.render(moderngl.POINTS)
+        self.ctx.depth_mask = True
+
+        # Pass 2: Fullscreen Post-Processing (Bloom + Fear Vision + Vignette + Dizzy + ACES)
+        self.ctx.screen.use()
+        self.ctx.disable(moderngl.DEPTH_TEST)
+        self._fbo_color.use(0)
+        self._post_prog["u_scene"].value = 0
+        self._post_prog["u_time"].value = ticks_s
+        self._post_prog["u_fear_vision"].value = 1.0 if fear_vision else 0.0
+        self._post_prog["u_dizzy"].value = 1.0 if outcome == "awakening" else 0.0
+        self._post_prog["u_panic"].value = 0.0 if belief_voices <= 1 else (0.45 if belief_voices == 2 else 1.0)
+        self._post_vao.render(moderngl.TRIANGLES)
+
+        # Pass 3: Illustrated UI & Interrogation HUD
+        self._render_hud(
+            started=started,
+            fear_vision=fear_vision,
+            player_pos=player_pos,
+            yaw_deg=yaw_deg,
+            belief_voices=belief_voices,
+            remaining_sec=remaining_sec,
+            climax_remaining_sec=climax_remaining_sec,
+            debunked_count=debunked_count,
+            total_sectors=total_sectors,
+            outcome=outcome,
+            sector_states=sector_states,
+            layouts=layouts,
+            friend_pos=friend_pos,
+            gate_pos=gate_pos,
+            tiger_stage=tiger_stage,
+            tiger_pos=tiger_pos,
+            prompt_lines=prompt_lines,
+            active_dialogue_sector=active_dialogue_sector,
+            has_nearby_target=has_nearby_target,
+        )
+        pygame.display.flip()
+
+    def _draw_character(
+        self,
+        x: float,
+        z: float,
+        *,
+        face_pos: tuple[float, float, float],
+        mesh: list[_GpuPart],
+        aura: tuple[float, float, float],
+        fear_vision: bool,
+        bob: float,
+    ) -> None:
+        yaw = math.atan2(face_pos[0] - x, face_pos[2] - z)
+        rim_c = aura if fear_vision else (0.0, 0.0, 0.0)
+        rim_p = 2.0 if fear_vision else 0.0
+        if mesh:
+            cm = glm.translate(glm.mat4(1.0), glm.vec3(x, bob, z))
+            cm = glm.rotate(cm, yaw, glm.vec3(0, 1, 0))
+            self._draw_mesh_parts(mesh, cm, rim_color=rim_c, rim_power=rim_p)
+        else:
+            self._draw_box(x, 0.9 + bob, z, 0.7, 1.8, 0.5, (*aura, 1.0), rim_color=rim_c, rim_power=rim_p)
+
+    def _draw_tiger(
+        self,
+        stage: int,
+        pos: tuple[float, float, float],
+        player_pos: tuple[float, float, float],
+        ticks_s: float,
+    ) -> None:
+        tx, _, tz = pos
+        yaw = math.atan2(player_pos[0] - tx, player_pos[2] - tz)
+        if stage == 1:
+            # Glowing amber eyes in distant fog
+            self._draw_box(tx - 0.25, 1.35, tz, 0.16, 0.10, 0.12, (1.0, 0.85, 0.2, 1.0), emissive=1.8)
+            self._draw_box(tx + 0.25, 1.35, tz, 0.16, 0.10, 0.12, (1.0, 0.85, 0.2, 1.0), emissive=1.8)
+            return
+
+        tm = glm.translate(glm.mat4(1.0), glm.vec3(tx, 0.0, tz))
+        tm = glm.rotate(tm, yaw, glm.vec3(0, 1, 0))
+        if self._mesh_tiger:
+            if stage == 2:
+                self._draw_mesh_parts(
+                    self._mesh_tiger,
+                    tm,
+                    tint=(0.35, 0.08, 0.12, 0.48),
+                    emissive=0.15,
+                    rim_color=(1.0, 0.18, 0.22),
+                    rim_power=1.8,
+                )
+            else:
+                pulse = 0.85 + 0.15 * math.sin(ticks_s * 8.0)
+                self._draw_mesh_parts(
+                    self._mesh_tiger,
+                    tm,
+                    tint=(1.0, 0.92, 0.88, 1.0),
+                    emissive=0.12 * pulse,
+                    rim_color=(1.0, 0.42, 0.12),
+                    rim_power=2.2,
+                )
+        else:
+            self._draw_box(tx, 1.0, tz, 1.4, 1.2, 2.2, (0.9, 0.35, 0.1, 1.0), emissive=0.3)
+
+    def _render_hud(
+        self,
+        *,
+        started: bool,
+        fear_vision: bool,
+        player_pos: tuple[float, float, float],
+        yaw_deg: float,
+        belief_voices: int,
+        remaining_sec: float,
+        climax_remaining_sec: float,
+        debunked_count: int,
+        total_sectors: int,
+        outcome: str,
+        sector_states: dict[str, str],
+        layouts: list[
+            tuple[
+                str,
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+            ]
+        ],
+        friend_pos: tuple[float, float, float],
+        gate_pos: tuple[float, float, float],
+        tiger_stage: int,
+        tiger_pos: tuple[float, float, float],
+        prompt_lines: list[str],
+        active_dialogue_sector: str | None,
+        has_nearby_target: bool,
+    ) -> None:
+        self._hud_surface.fill((0, 0, 0, 0))
+        cx, cy = self.width // 2, self.height // 2
+
+        if not started:
+            self._draw_title_screen(cx, cy)
+        else:
+            self._draw_top_bar(
+                belief_voices, remaining_sec, debunked_count, total_sectors, fear_vision
+            )
+            self._draw_compass(outcome, player_pos, yaw_deg, sector_states, layouts, friend_pos, gate_pos)
+            if self.debug_mode:
+                dbg = (
+                    f"DEBUG [F3] | P:({player_pos[0]:.1f},{player_pos[1]:.2f},{player_pos[2]:.1f})"
+                    f" | Tigre S{tiger_stage}:({tiger_pos[0]:.1f},{tiger_pos[2]:.1f})"
+                )
+                self._hud_surface.blit(self._font_xs.render(dbg, True, (90, 245, 140)), (22, 62))
+
+            if outcome == "climax_chase":
+                warn = f"¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE! ({climax_remaining_sec:0.1f}s)"
+                w_surf = self._font_lg.render(warn, True, (255, 75, 75))
+                self._hud_surface.blit(w_surf, ((self.width - w_surf.get_width()) // 2, 86))
+
+            # Reactive crosshair
+            ring_col = (90, 245, 220, 230) if has_nearby_target else (255, 255, 255, 175)
+            pygame.draw.circle(self._hud_surface, ring_col, (cx, cy), 6 if has_nearby_target else 3, 2)
+
+            if active_dialogue_sector is not None and prompt_lines:
+                self._draw_interrogation_panel(active_dialogue_sector, prompt_lines)
+            elif outcome == "awakening" and prompt_lines:
+                self._draw_dialogue_card("friend", prompt_lines, (70, 215, 235))
+            elif prompt_lines:
+                self._draw_bottom_banner(prompt_lines)
+
+            if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
+                self._draw_ending_screen(cx, cy, outcome)
+
+        raw = pygame.image.tobytes(self._hud_surface, "RGBA", True)
+        self._hud_tex.write(raw)
+        self._hud_tex.use(0)
+        self._hud_prog["u_hud"].value = 0
+        self._hud_vao.render(moderngl.TRIANGLES)
+
+    def _draw_title_screen(self, cx: int, cy: int) -> None:
+        if self._title_art is not None:
+            self._hud_surface.blit(self._title_art, (0, 0))
+            scrim = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+            scrim.fill((8, 9, 18, 155))
+            self._hud_surface.blit(scrim, (0, 0))
+        else:
+            self._hud_surface.fill((10, 11, 20, 235))
+
+        title = self._font_lg.render("CHENGHU", True, (255, 210, 110))
+        sub = self._font_md.render("Tres personas hacen un tigre · Sān rén chéng hǔ", True, (225, 215, 195))
+        self._hud_surface.blit(title, ((self.width - title.get_width()) // 2, cy - 200))
+        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy - 145))
+
+        panel = pygame.Surface((780, 240), pygame.SRCALPHA)
+        pygame.draw.rect(panel, (12, 14, 24, 210), panel.get_rect(), border_radius=14)
+        pygame.draw.rect(panel, (220, 175, 90, 140), panel.get_rect(), 2, border_radius=14)
+        self._hud_surface.blit(panel, (cx - 390, cy - 85))
+
+        lines = [
+            "Despiertas mareado frente al mercado nocturno tras soñar con un tigre.",
+            "Un rumor sin pruebas ya comenzó (1/3 voces). Tienes 5 minutos y 3 escenas.",
+            "• Activa Vista del Miedo [F] para distinguir la prueba real y ver auras.",
+            "• Inspecciona la prueba [E] antes de confrontar a cada testigo [E].",
+            "Controles: WASD Mover | Shift Correr | Mouse Mirar | F Vista Miedo | E Usar",
+        ]
+        for idx, line in enumerate(lines):
+            s = self._font_sm.render(line, True, (235, 235, 245))
+            self._hud_surface.blit(s, (cx - 360, cy - 60 + idx * 38))
+
+        cta = self._font_md.render("[ Pulsa ESPACIO para despertar ]", True, (90, 245, 185))
+        self._hud_surface.blit(cta, ((self.width - cta.get_width()) // 2, cy + 195))
+
+    def _draw_top_bar(
+        self, voices: int, rem: float, debunked: int, total: int, fear: bool
+    ) -> None:
+        bar = pygame.Surface((self.width, 52), pygame.SRCALPHA)
+        bar.fill((10, 11, 20, 190))
+        pygame.draw.line(bar, (220, 175, 90, 90), (0, 51), (self.width, 51), 1)
+        self._hud_surface.blit(bar, (0, 0))
+        mins, secs = divmod(int(rem), 60)
+        stages = {1: "1/3 Ojos", 2: "2/3 Sombra", 3: "3/3 BESTIA"}
+        v_tag = "  ·  VISTA DEL MIEDO" if fear else ""
+        txt = f"{mins:02d}:{secs:02d}   |   TIGRE: {stages.get(voices, '3/3')}   |   VERDAD: {debunked}/{total}{v_tag}"
+        self._hud_surface.blit(self._font_sm.render(txt, True, (245, 240, 230)), (24, 15))
+        ctrl = "WASD + Shift | F Vista Miedo | E Interactuar | F3 Debug | R Reiniciar"
+        cs = self._font_xs.render(ctrl, True, (175, 180, 200))
+        self._hud_surface.blit(cs, (self.width - cs.get_width() - 22, 17))
+
+    def _draw_compass(
+        self,
+        outcome: str,
+        player_pos: tuple[float, float, float],
+        yaw_deg: float,
+        sector_states: dict[str, str],
+        layouts: list[
+            tuple[
+                str,
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+            ]
+        ],
+        friend_pos: tuple[float, float, float],
+        gate_pos: tuple[float, float, float],
+    ) -> None:
+        target_label: str | None = None
+        target_pos: tuple[float, float, float] | None = None
+        if outcome == "awakening":
+            target_label, target_pos = "AMIGO", friend_pos
+        elif outcome == "climax_chase":
+            target_label, target_pos = "PORTÓN VERDE", gate_pos
+        elif outcome == "in_progress":
+            for sid, _, clue, _, witness in layouts:
+                st = sector_states.get(sid, "pending")
+                if st == "pending":
+                    target_label, target_pos = f"PRUEBA ({sid.upper()})", clue
+                    break
+                if st == "clue_found":
+                    target_label, target_pos = f"TESTIGO ({sid.upper()})", witness
+                    break
+        if target_label is None or target_pos is None:
+            return
+        dx, dz = target_pos[0] - player_pos[0], target_pos[2] - player_pos[2]
+        dist = math.hypot(dx, dz)
+        desired = math.degrees(math.atan2(dx, dz)) % 360.0
+        rel = (desired - yaw_deg + 180.0) % 360.0 - 180.0
+        arrow = "↑" if abs(rel) <= 35 else ("↓" if abs(rel) >= 145 else ("←" if rel > 0 else "→"))
+        col = (90, 245, 175) if outcome == "climax_chase" else (250, 215, 120)
+        s = self._font_sm.render(f"{arrow}  {target_label} ({dist:.1f}m)", True, col)
+        self._hud_surface.blit(s, ((self.width - s.get_width()) // 2, 58))
+
+    def _draw_interrogation_panel(self, sector_id: str, lines: list[str]) -> None:
+        aura_c = AURA_RGB.get(sector_id, (1.0, 0.75, 0.3))
+        border = (int(aura_c[0] * 255), int(aura_c[1] * 255), int(aura_c[2] * 255))
+        self._draw_dialogue_card(sector_id, lines, border)
+
+    def _draw_dialogue_card(
+        self, portrait_key: str, lines: list[str], border_rgb: tuple[int, int, int]
+    ) -> None:
+        key = "|".join(lines)
+        if key != self._last_dialogue_key:
+            self._last_dialogue_key = key
+            self._dialogue_reveal = 0.0
+        self._dialogue_reveal = min(1.0, self._dialogue_reveal + 0.045)
+
+        w, h = self.width - 120, 210
+        x0, y0 = 60, self.height - h - 24
+        card = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(card, (10, 12, 22, 232), card.get_rect(), border_radius=14)
+        pygame.draw.rect(card, (*border_rgb, 200), card.get_rect(), 2, border_radius=14)
+        self._hud_surface.blit(card, (x0, y0))
+
+        text_x = x0 + 24
+        portrait = self._portraits.get(portrait_key)
+        if portrait is not None:
+            self._hud_surface.blit(portrait, (x0 + 18, y0 + 20))
+            pygame.draw.rect(
+                self._hud_surface, (*border_rgb, 230), (x0 + 18, y0 + 20, 170, 170), 2, border_radius=8
+            )
+            text_x = x0 + 210
+
+        header = self._font_md.render(lines[0], True, border_rgb)
+        self._hud_surface.blit(header, (text_x, y0 + 22))
+        if len(lines) > 1:
+            body = lines[1]
+            shown = body[: max(1, int(len(body) * self._dialogue_reveal))]
+            self._hud_surface.blit(self._font_sm.render(shown, True, (245, 240, 230)), (text_x, y0 + 64))
+        if len(lines) > 2:
+            # Two visual decision cards
+            c1 = pygame.Surface((420, 48), pygame.SRCALPHA)
+            pygame.draw.rect(c1, (20, 75, 85, 210), c1.get_rect(), border_radius=8)
+            pygame.draw.rect(c1, (80, 235, 240, 200), c1.get_rect(), 2, border_radius=8)
+            c1.blit(self._font_sm.render("[1] Mostrar prueba real", True, (235, 255, 255)), (16, 12))
+            self._hud_surface.blit(c1, (text_x, y0 + 128))
+
+            c2 = pygame.Surface((420, 48), pygame.SRCALPHA)
+            pygame.draw.rect(c2, (85, 22, 30, 210), c2.get_rect(), border_radius=8)
+            pygame.draw.rect(c2, (245, 90, 95, 200), c2.get_rect(), 2, border_radius=8)
+            c2.blit(self._font_sm.render("[2] Alimentar el miedo / Ignorar", True, (255, 235, 235)), (16, 12))
+            self._hud_surface.blit(c2, (text_x + 440, y0 + 128))
+
+    def _draw_bottom_banner(self, lines: list[str]) -> None:
+        h = 26 + len(lines) * 30
+        box = pygame.Surface((self.width - 160, h), pygame.SRCALPHA)
+        pygame.draw.rect(box, (10, 12, 22, 205), box.get_rect(), border_radius=10)
+        pygame.draw.rect(box, (220, 175, 90, 110), box.get_rect(), 1, border_radius=10)
+        y0 = self.height - h - 24
+        self._hud_surface.blit(box, (80, y0))
+        for idx, line in enumerate(lines):
+            s = self._font_sm.render(line, True, (245, 236, 210))
+            self._hud_surface.blit(s, (104, y0 + 14 + idx * 30))
+
+    def _draw_ending_screen(self, cx: int, cy: int, outcome: str) -> None:
+        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        overlay.fill((8, 9, 16, 225))
+        self._hud_surface.blit(overlay, (0, 0))
+        endings = {
+            "victory_full": (
+                "VICTORIA PLENA — LA VERDAD DISIPÓ EL MIEDO",
+                "La mentira muere cuando alguien mira los hechos. No dejaste que tuviera cuerpo.",
+                (90, 245, 175),
+            ),
+            "victory_bitter": (
+                "VICTORIA AMARGA — FRENASTE AL TIGRE, PERO QUEDÓ DUDA",
+                "Evitaste la tragedia a tiempo, pero una mentira ya echó raíz en el mercado.",
+                (255, 215, 105),
+            ),
+            "defeat_caught": (
+                "DERROTA — TRES PERSONAS HICIERON AL TIGRE",
+                "Nadie vio un tigre... hasta que tres voces lo señalaron. Toda difamación tiene precio.",
+                (255, 85, 85),
+            ),
+            "defeat_timeout": (
+                "DERROTA — EL SILENCIO ALIMENTÓ LA MENTIRA",
+                "Se acabaron los 5 minutos y el miedo cerró el mercado.",
+                (255, 145, 85),
+            ),
+        }
+        title, lesson, color = endings[outcome]
+        ts = self._font_lg.render(title, True, color)
+        ls = self._font_md.render(lesson, True, (240, 240, 245))
+        sub = self._font_sm.render("Pulsa [R] para Reiniciar  |  [ESC] para Salir", True, (185, 190, 210))
+        self._hud_surface.blit(ts, ((self.width - ts.get_width()) // 2, cy - 65))
+        self._hud_surface.blit(ls, ((self.width - ls.get_width()) // 2, cy))
+        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 72))
+
+    def close(self) -> None:
+        pygame.quit()

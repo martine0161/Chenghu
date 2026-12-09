@@ -115,7 +115,13 @@ class GameSession:
             )
 
     def step(
-        self, forward: float = 0.0, strafe: float = 0.0, dyaw: float = 0.0, dpitch: float = 0.0
+        self,
+        forward: float = 0.0,
+        strafe: float = 0.0,
+        dyaw: float = 0.0,
+        dpitch: float = 0.0,
+        *,
+        sprint: bool = False,
     ) -> None:
         now = self._clock.now()
         dt = max(0.0, now - self._last_step_time)
@@ -140,7 +146,7 @@ class GameSession:
 
         if self.active_dialogue is None:
             self._world.look(dyaw, dpitch)
-            self._world.move(forward, strafe, dt)
+            self._world.move(forward, strafe, dt, sprint=sprint)
 
         if snap.outcome == GameOutcome.CLIMAX_CHASE:
             caught, escaped = self._world.step_climax(dt)

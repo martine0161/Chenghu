@@ -96,6 +96,8 @@ class PlayerState:
     pitch_deg: float = 0.0
     roll_deg: float = 8.0
     speed: float = 4.8
+    sprint_multiplier: float = 1.45
+    bob_phase: float = 0.0
     fear_vision: bool = False
 
 
@@ -148,12 +150,15 @@ class WorldState:
         self.player.fear_vision = not self.player.fear_vision
         return self.player.fear_vision
 
-    def move_player(self, forward: float, strafe: float, dt: float) -> None:
+    def move_player(
+        self, forward: float, strafe: float, dt: float, *, sprint: bool = False
+    ) -> None:
         if dt <= 0 or (forward == 0 and strafe == 0):
             return
         yaw_rad = math.radians(self.player.yaw_deg)
         fx, fz = math.sin(yaw_rad), math.cos(yaw_rad)
-        rx, rz = math.cos(yaw_rad), -math.sin(yaw_rad)
+        # Right-handed OpenGL basis: right = forward x up = (-cos(yaw), 0, sin(yaw))
+        rx, rz = -math.cos(yaw_rad), math.sin(yaw_rad)
 
         dx = fx * forward + rx * strafe
         dz = fz * forward + rz * strafe
@@ -162,13 +167,21 @@ class WorldState:
             dx /= length
             dz /= length
 
-        step = self.player.speed * dt
+        speed = self.player.speed * (self.player.sprint_multiplier if sprint else 1.0)
+        step = speed * dt
         nx = max(-self.half_x, min(self.half_x, self.player.pos.x + dx * step))
         nz = max(self.min_z, min(self.max_z, self.player.pos.z + dz * step))
+        old_x, old_z = self.player.pos.x, self.player.pos.z
         if not self._collides_with_walls(nx, self.player.pos.z):
             self.player.pos = Vec3(nx, self.player.pos.y, self.player.pos.z)
         if not self._collides_with_walls(self.player.pos.x, nz):
             self.player.pos = Vec3(self.player.pos.x, self.player.pos.y, nz)
+
+        moved = math.hypot(self.player.pos.x - old_x, self.player.pos.z - old_z)
+        if moved > 1e-4:
+            self.player.bob_phase += dt * (11.5 if sprint else 8.0)
+            bob_y = 1.7 + 0.055 * math.sin(self.player.bob_phase)
+            self.player.pos = Vec3(self.player.pos.x, bob_y, self.player.pos.z)
 
     def _collides_with_walls(self, x: float, z: float) -> bool:
         r = self.player_radius

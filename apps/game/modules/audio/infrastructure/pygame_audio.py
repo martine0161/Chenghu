@@ -101,10 +101,14 @@ class PygameAudioAdapter(AudioPort):
         if cue_id in self._cue_cache:
             self._cue_cache[cue_id].play()
             return
-        path = self._dir / f"{cue_id}.ogg"
+        audio_path = next(
+            (p for ext in (".ogg", ".mp3") if (p := self._dir / f"{cue_id}{ext}").exists()),
+            None,
+        )
         try:
-            if path.exists():
-                sound = pygame.mixer.Sound(str(path))
+            if audio_path is not None:
+                sound = pygame.mixer.Sound(str(audio_path))
+                sound.set_volume(0.85)
             else:
                 sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
                 sound.set_volume(0.45)

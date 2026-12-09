@@ -46,8 +46,8 @@ class WorldService:
     def toggle_fear_vision(self) -> bool:
         return self._state.toggle_fear_vision()
 
-    def move(self, forward: float, strafe: float, dt: float) -> None:
-        self._state.move_player(forward, strafe, dt)
+    def move(self, forward: float, strafe: float, dt: float, *, sprint: bool = False) -> None:
+        self._state.move_player(forward, strafe, dt, sprint=sprint)
 
     def look(self, dyaw: float, dpitch: float) -> None:
         self._state.rotate_player(dyaw, dpitch)
