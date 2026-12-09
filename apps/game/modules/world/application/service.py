@@ -40,6 +40,9 @@ class WorldService:
     def stand_up(self) -> None:
         self._state.stand_up()
 
+    def is_facing_friend(self, tolerance_deg: float = 55.0) -> bool:
+        return self._state.is_facing_friend(tolerance_deg=tolerance_deg)
+
     def toggle_fear_vision(self) -> bool:
         return self._state.toggle_fear_vision()
 

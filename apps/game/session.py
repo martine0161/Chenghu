@@ -154,7 +154,12 @@ class GameSession:
             return
         snap = self._rumor.snapshot()
         if snap.outcome == GameOutcome.AWAKENING:
-            self._finish_awakening()
+            if self._world.is_facing_friend():
+                self._finish_awakening()
+            else:
+                self.status_banner = (
+                    "Mira hacia tu amigo frente a ti y pulsa [E] para despertar tu Vista del Miedo."
+                )
             return
 
         if snap.outcome != GameOutcome.IN_PROGRESS or self.active_dialogue is not None:
@@ -219,9 +224,14 @@ class GameSession:
         ):
             return []
         if snap.outcome == GameOutcome.AWAKENING:
+            if self._world.is_facing_friend():
+                return [
+                    'Amigo: "¡Ey! ¿Qué haces tirado? ¿Soñaste con un tigre?"',
+                    "Pulsa [E] para levantarte y activar tu Vista del Miedo.",
+                ]
             return [
-                'Amigo: "¡Ey! ¿Qué haces tirado? ¿Soñaste con un tigre?"',
-                "Pulsa [E] para levantarte y activar tu Vista del Miedo.",
+                "Gira la cámara hacia tu amigo frente a ti...",
+                "Míralo y pulsa [E] para levantarte.",
             ]
         if self.active_dialogue is not None:
             clue_note = (
