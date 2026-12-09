@@ -1,0 +1,223 @@
+"""Pure 3D spatial domain for guided Story Mode street, Awakening, and Fear Vision."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+@dataclass(frozen=True)
+class Vec3:
+    x: float
+    y: float
+    z: float
+
+    def distance_xz(self, other: Vec3) -> float:
+        return math.hypot(self.x - other.x, self.z - other.z)
+
+
+class TargetKind(StrEnum):
+    FRIEND = "friend"
+    CLUE = "clue"
+    DECOY = "decoy"
+    WITNESS = "witness"
+    GATE = "gate"
+
+
+@dataclass(frozen=True)
+class InteractableTarget:
+    kind: TargetKind
+    sector_id: str | None
+    distance: float
+
+
+@dataclass(frozen=True)
+class WallBox:
+    cx: float
+    cz: float
+    sx: float
+    sz: float
+    height: float = 3.4
+
+
+@dataclass(frozen=True)
+class SectorLayout:
+    sector_id: str
+    lantern_pos: Vec3
+    clue_pos: Vec3
+    decoy_pos: Vec3
+    witness_pos: Vec3
+
+
+def default_sector_layouts() -> list[SectorLayout]:
+    """Sequential guided market street: Prejudice -> Gossip -> Condemnation."""
+    return [
+        SectorLayout(
+            sector_id="prejudice",
+            lantern_pos=Vec3(-4.5, 0.0, 8.0),
+            clue_pos=Vec3(-4.0, 0.0, 6.0),
+            decoy_pos=Vec3(4.0, 0.0, 6.5),
+            witness_pos=Vec3(0.0, 0.0, 5.0),
+        ),
+        SectorLayout(
+            sector_id="gossip",
+            lantern_pos=Vec3(4.5, 0.0, -5.0),
+            clue_pos=Vec3(4.0, 0.0, -7.0),
+            decoy_pos=Vec3(-4.0, 0.0, -6.5),
+            witness_pos=Vec3(0.0, 0.0, -8.0),
+        ),
+        SectorLayout(
+            sector_id="condemnation",
+            lantern_pos=Vec3(-4.5, 0.0, -18.0),
+            clue_pos=Vec3(-4.0, 0.0, -19.5),
+            decoy_pos=Vec3(4.0, 0.0, -19.0),
+            witness_pos=Vec3(0.0, 0.0, -21.0),
+        ),
+    ]
+
+
+def default_walls() -> list[WallBox]:
+    """Market stall facades lining the guided street."""
+    return [
+        WallBox(cx=-6.5, cz=12.0, sx=2.0, sz=5.0),
+        WallBox(cx=6.5, cz=12.0, sx=2.0, sz=5.0),
+        WallBox(cx=-6.5, cz=-1.0, sx=2.0, sz=6.0),
+        WallBox(cx=6.5, cz=-1.0, sx=2.0, sz=6.0),
+        WallBox(cx=-6.5, cz=-14.0, sx=2.0, sz=6.0),
+        WallBox(cx=6.5, cz=-14.0, sx=2.0, sz=6.0),
+    ]
+
+
+@dataclass
+class PlayerState:
+    pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.5, 21.0))
+    yaw_deg: float = 180.0
+    pitch_deg: float = 0.0
+    roll_deg: float = 8.0
+    speed: float = 4.8
+    fear_vision: bool = False
+
+
+@dataclass
+class TigerEntity:
+    stage: int = 1
+    pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.0, -26.0))
+    speed: float = 5.6
+
+    @property
+    def active(self) -> bool:
+        return self.stage >= 3
+
+
+@dataclass
+class WorldState:
+    half_x: float = 8.0
+    min_z: float = -25.0
+    max_z: float = 23.0
+    interact_radius: float = 3.0
+    player_radius: float = 0.6
+    friend_pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.0, 17.5))
+    gate_pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.0, 23.5))
+    awakening_elapsed: float = 0.0
+    player: PlayerState = field(default_factory=PlayerState)
+    tiger: TigerEntity = field(default_factory=TigerEntity)
+    layouts: list[SectorLayout] = field(default_factory=default_sector_layouts)
+    walls: list[WallBox] = field(default_factory=default_walls)
+
+    def step_awakening(self, dt: float) -> None:
+        self.awakening_elapsed += max(0.0, dt)
+        t = min(1.0, self.awakening_elapsed / 3.0)
+        eye_y = 0.5 + 1.2 * t
+        roll = (1.0 - t) * 8.0 * math.sin(self.awakening_elapsed * 2.5)
+        self.player.pos = Vec3(self.player.pos.x, eye_y, self.player.pos.z)
+        self.player.roll_deg = roll
+
+    def stand_up(self) -> None:
+        self.player.pos = Vec3(self.player.pos.x, 1.7, self.player.pos.z)
+        self.player.roll_deg = 0.0
+
+    def toggle_fear_vision(self) -> bool:
+        self.player.fear_vision = not self.player.fear_vision
+        return self.player.fear_vision
+
+    def move_player(self, forward: float, strafe: float, dt: float) -> None:
+        if dt <= 0 or (forward == 0 and strafe == 0):
+            return
+        yaw_rad = math.radians(self.player.yaw_deg)
+        fx, fz = math.sin(yaw_rad), math.cos(yaw_rad)
+        rx, rz = math.cos(yaw_rad), -math.sin(yaw_rad)
+
+        dx = fx * forward + rx * strafe
+        dz = fz * forward + rz * strafe
+        length = math.hypot(dx, dz)
+        if length > 0:
+            dx /= length
+            dz /= length
+
+        step = self.player.speed * dt
+        nx = max(-self.half_x, min(self.half_x, self.player.pos.x + dx * step))
+        nz = max(self.min_z, min(self.max_z, self.player.pos.z + dz * step))
+        if not self._collides_with_walls(nx, self.player.pos.z):
+            self.player.pos = Vec3(nx, self.player.pos.y, self.player.pos.z)
+        if not self._collides_with_walls(self.player.pos.x, nz):
+            self.player.pos = Vec3(self.player.pos.x, self.player.pos.y, nz)
+
+    def _collides_with_walls(self, x: float, z: float) -> bool:
+        r = self.player_radius
+        for w in self.walls:
+            hx, hz = w.sx * 0.5 + r, w.sz * 0.5 + r
+            if abs(x - w.cx) < hx and abs(z - w.cz) < hz:
+                return True
+        return False
+
+    def rotate_player(self, dyaw: float, dpitch: float) -> None:
+        self.player.yaw_deg = (self.player.yaw_deg + dyaw) % 360.0
+        self.player.pitch_deg = max(-75.0, min(75.0, self.player.pitch_deg + dpitch))
+
+    def set_tiger_stage(self, stage: int) -> None:
+        self.tiger.stage = max(1, min(3, stage))
+        if stage == 2:
+            self.tiger.pos = Vec3(0.0, 0.0, -14.0)
+        elif stage >= 3:
+            self.tiger.pos = Vec3(0.0, 0.0, -24.0)
+
+    def step_climax(self, dt: float) -> tuple[bool, bool]:
+        if not self.tiger.active or dt <= 0:
+            return False, False
+
+        dx = self.player.pos.x - self.tiger.pos.x
+        dz = self.player.pos.z - self.tiger.pos.z
+        dist = math.hypot(dx, dz)
+        if dist <= 1.5:
+            return True, False
+
+        step = self.tiger.speed * dt
+        self.tiger.pos = Vec3(
+            self.tiger.pos.x + (dx / dist) * step,
+            0.0,
+            self.tiger.pos.z + (dz / dist) * step,
+        )
+
+        if self.player.pos.distance_xz(self.tiger.pos) <= 1.5:
+            return True, False
+        if self.player.pos.distance_xz(self.gate_pos) <= 1.6:
+            return False, True
+        return False, False
+
+    def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
+        best: InteractableTarget | None = None
+        for layout in self.layouts:
+            state = sector_states.get(layout.sector_id, "pending")
+            if state == "pending":
+                d_clue = self.player.pos.distance_xz(layout.clue_pos)
+                if d_clue <= self.interact_radius and (best is None or d_clue < best.distance):
+                    best = InteractableTarget(TargetKind.CLUE, layout.sector_id, d_clue)
+                d_decoy = self.player.pos.distance_xz(layout.decoy_pos)
+                if d_decoy <= self.interact_radius and (best is None or d_decoy < best.distance):
+                    best = InteractableTarget(TargetKind.DECOY, layout.sector_id, d_decoy)
+            if state in ("pending", "clue_found"):
+                d_wit = self.player.pos.distance_xz(layout.witness_pos)
+                if d_wit <= self.interact_radius and (best is None or d_wit < best.distance):
+                    best = InteractableTarget(TargetKind.WITNESS, layout.sector_id, d_wit)
+        return best

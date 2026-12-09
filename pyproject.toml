@@ -1,0 +1,52 @@
+[project]
+name = "chenghu"
+version = "0.1.0"
+description = "3D First-Person Mystery Quest in PyGame + PyOpenGL inspired by 'Three people make a tiger'"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pygame-ce>=2.5.0",
+    "PyOpenGL>=3.1.7",
+    "PyGLM>=2.7.0",
+    "numpy>=2.0.0",
+    "pydantic>=2.10.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "httpx>=0.28.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+    "import-linter>=2.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "apps/game"]
+testpaths = ["apps/game", "apps/api", "packages/contracts"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.importlinter]
+root_packages = ["modules", "shared"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Rumor domain must stay pure"
+type = "forbidden"
+source_modules = ["modules.rumor.domain"]
+forbidden_modules = ["pygame", "OpenGL", "modules.world", "modules.rendering", "modules.audio"]
+
+[[tool.importlinter.contracts]]
+name = "World domain must stay pure"
+type = "forbidden"
+source_modules = ["modules.world.domain"]
+forbidden_modules = ["pygame", "OpenGL", "modules.rumor", "modules.rendering", "modules.audio"]
+
+[[tool.importlinter.contracts]]
+name = "Modules communicate only via public facades"
+type = "independence"
+modules = ["modules.rumor", "modules.world", "modules.rendering", "modules.audio", "modules.archive"]

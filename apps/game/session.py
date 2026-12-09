@@ -1,0 +1,248 @@
+"""Headless Story Mode session coordinating rumor, world, and audio modules."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from modules.archive.public import MatchArchivePort
+from modules.audio.public import AudioPort, NullAudioAdapter
+from modules.rumor.public import (
+    BeliefEscalated,
+    GameOutcome,
+    MatchEnded,
+    RumorService,
+    RumorSnapshot,
+    SectorDebunked,
+    SectorId,
+    TigerMaterialized,
+)
+from modules.world.public import InteractableTarget, TargetKind, WorldService, WorldSnapshot
+from shared.clock import ClockPort
+from shared.events import EventBus
+
+from packages.contracts import EndingType, MatchResultCreate
+
+
+@dataclass
+class ActiveDialogue:
+    sector_id: SectorId
+    sector_name: str
+    aura_label: str
+    witness_claim: str
+    has_clue: bool
+
+
+class GameSession:
+    """Orchestrates the 5-minute Story Mode match across modules."""
+
+    def __init__(
+        self,
+        clock: ClockPort,
+        *,
+        started: bool = True,
+        skip_awakening: bool = False,
+        audio: AudioPort | None = None,
+        archive: MatchArchivePort | None = None,
+    ) -> None:
+        self._clock = clock
+        self._bus = EventBus()
+        self._rumor = RumorService(clock=clock, event_bus=self._bus)
+        self._world = WorldService()
+        self._audio: AudioPort = audio or NullAudioAdapter()
+        self._archive: MatchArchivePort | None = archive
+        self.started = started
+        self.active_dialogue: ActiveDialogue | None = None
+        self.status_banner: str = (
+            'Amigo: "¿Qué haces tirado? ¿Un tigre?" — Pulsa [E] para levantarte y entrar al mercado.'
+        )
+        self._last_step_time = clock.now()
+
+        self._bus.subscribe(BeliefEscalated, self._on_belief_escalated)
+        self._bus.subscribe(SectorDebunked, self._on_sector_debunked)
+        self._bus.subscribe(TigerMaterialized, self._on_tiger_materialized)
+        self._bus.subscribe(MatchEnded, self._on_match_ended)
+
+        if skip_awakening:
+            self._finish_awakening()
+
+    def start(self) -> None:
+        self.started = True
+        self._last_step_time = self._clock.now()
+        self._rumor.reset_clock()
+        self._audio.play_cue("awakening_friend")
+
+    def _finish_awakening(self) -> None:
+        self._rumor.finish_awakening()
+        self._world.stand_up()
+        self.status_banner = (
+            "Activa Vista del Miedo [F] para ver auras y distinguir la prueba real [E]."
+        )
+
+    def toggle_fear_vision(self) -> None:
+        if not self.started:
+            return
+        enabled = self._world.toggle_fear_vision()
+        self._audio.play_cue("fear_vision_on" if enabled else "fear_vision_off")
+
+    def _on_belief_escalated(self, event: BeliefEscalated) -> None:
+        self._world.set_tiger_stage(event.voices)
+        self._audio.set_tension(event.voices)
+        if event.voices == 2:
+            self._audio.play_cue("tiger_shadow")
+            self.status_banner = "¡2/3 VOCES! Una sombra de tigre ya acecha en el mercado..."
+
+    def _on_sector_debunked(self, event: SectorDebunked) -> None:
+        self._audio.play_cue(f"debunk_{event.sector_id}")
+
+    def _on_tiger_materialized(self, _event: TigerMaterialized) -> None:
+        self.active_dialogue = None
+        self._world.set_tiger_stage(3)
+        self._audio.set_tension(3)
+        self._audio.play_cue("tiger_roar")
+        self.status_banner = "¡3/3 VOCES! ¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE!"
+
+    def _on_match_ended(self, event: MatchEnded) -> None:
+        self._audio.play_cue(f"ending_{event.outcome}")
+        if self._archive is not None:
+            snap = self._rumor.snapshot()
+            self._archive.record(
+                MatchResultCreate(
+                    outcome=EndingType(event.outcome),
+                    belief_voices=snap.belief_voices,
+                    debunked_count=snap.debunked_count,
+                    elapsed_sec=min(300.0, 300.0 - snap.remaining_sec),
+                )
+            )
+
+    def step(
+        self, forward: float = 0.0, strafe: float = 0.0, dyaw: float = 0.0, dpitch: float = 0.0
+    ) -> None:
+        now = self._clock.now()
+        dt = max(0.0, now - self._last_step_time)
+        self._last_step_time = now
+
+        if not self.started:
+            return
+
+        snap = self._rumor.update()
+        if snap.outcome == GameOutcome.AWAKENING:
+            self._world.step_awakening(dt)
+            self._world.look(dyaw, dpitch)
+            return
+
+        if snap.outcome in (
+            GameOutcome.VICTORY_FULL,
+            GameOutcome.VICTORY_BITTER,
+            GameOutcome.DEFEAT_CAUGHT,
+            GameOutcome.DEFEAT_TIMEOUT,
+        ):
+            return
+
+        if self.active_dialogue is None:
+            self._world.look(dyaw, dpitch)
+            self._world.move(forward, strafe, dt)
+
+        if snap.outcome == GameOutcome.CLIMAX_CHASE:
+            caught, escaped = self._world.step_climax(dt)
+            if caught:
+                self._rumor.mark_caught_by_tiger()
+            elif escaped:
+                self._rumor.mark_escaped_gate()
+
+    def interact(self) -> None:
+        if not self.started:
+            return
+        snap = self._rumor.snapshot()
+        if snap.outcome == GameOutcome.AWAKENING:
+            self._finish_awakening()
+            return
+
+        if snap.outcome != GameOutcome.IN_PROGRESS or self.active_dialogue is not None:
+            return
+
+        target = self.nearest_target()
+        if target is None or target.sector_id is None:
+            return
+
+        sector_id = SectorId(target.sector_id)
+        sector = snap.sectors[sector_id]
+        if target.kind == TargetKind.CLUE:
+            self._rumor.inspect_clue(sector_id)
+            self._audio.play_cue("clue_found")
+            self.status_banner = (
+                f"Prueba real: {sector.clue_text} -> Ahora habla con el testigo [E]."
+            )
+        elif target.kind == TargetKind.DECOY:
+            self.status_banner = f"Señuelo: {sector.decoy_text}"
+        elif target.kind == TargetKind.WITNESS:
+            has_clue = sector.state.value == "clue_found"
+            self._audio.play_cue(f"witness_{sector_id.value}")
+            self.active_dialogue = ActiveDialogue(
+                sector_id=sector_id,
+                sector_name=sector.name,
+                aura_label=sector.aura_label,
+                witness_claim=sector.witness_claim,
+                has_clue=has_clue,
+            )
+
+    def choose_dialogue_option(self, option: int) -> None:
+        if not self.started or self.active_dialogue is None:
+            return
+        dlg = self.active_dialogue
+        self.active_dialogue = None
+        if option == 1:
+            self._rumor.confront_witness(dlg.sector_id, present_evidence=True)
+            if self._rumor.sector_state(dlg.sector_id).value == "debunked":
+                self.status_banner = f"¡{dlg.sector_name} calmado! Avanza por la calle."
+            else:
+                self.status_banner = (
+                    "¡Acusaste sin prueba! El testigo entró en pánico y alimentó al Tigre."
+                )
+        elif option == 2:
+            self._rumor.confront_witness(dlg.sector_id, present_evidence=False)
+            self.status_banner = "¡Seguiste la corriente al miedo! El Tigre tomó más forma."
+
+    def nearest_target(self) -> InteractableTarget | None:
+        snap = self._rumor.snapshot()
+        states = {sid.value: info.state.value for sid, info in snap.sectors.items()}
+        return self._world.nearest_interactable(states)
+
+    def prompt_lines(self) -> list[str]:
+        if not self.started:
+            return []
+        snap = self._rumor.snapshot()
+        if snap.outcome in (
+            GameOutcome.VICTORY_FULL,
+            GameOutcome.VICTORY_BITTER,
+            GameOutcome.DEFEAT_CAUGHT,
+            GameOutcome.DEFEAT_TIMEOUT,
+        ):
+            return []
+        if snap.outcome == GameOutcome.AWAKENING:
+            return [
+                'Amigo: "¡Ey! ¿Qué haces tirado? ¿Soñaste con un tigre?"',
+                "Pulsa [E] para levantarte y activar tu Vista del Miedo.",
+            ]
+        if self.active_dialogue is not None:
+            clue_note = (
+                "(Tienes la prueba real)"
+                if self.active_dialogue.has_clue
+                else "(CUIDADO: ¡Aún no encontraste la prueba real!)"
+            )
+            return [
+                f"{self.active_dialogue.sector_name} | {self.active_dialogue.aura_label}",
+                f'"{self.active_dialogue.witness_claim}" {clue_note}',
+                "[1] Mostrar prueba real    |    [2] Alimentar el miedo / Ignorar",
+            ]
+        target = self.nearest_target()
+        if target is not None:
+            labels = {
+                TargetKind.CLUE: "Inspeccionar OBJETO BRILLANTE",
+                TargetKind.DECOY: "Inspeccionar OBJETO PÁLIDO",
+                TargetKind.WITNESS: "Hablar con TESTIGO",
+            }
+            return [f"Pulsa [E] para: {labels.get(target.kind, 'Interactuar')}", self.status_banner]
+        return [self.status_banner]
+
+    def snapshots(self) -> tuple[RumorSnapshot, WorldSnapshot]:
+        return self._rumor.snapshot(), self._world.snapshot()

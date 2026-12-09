@@ -1,0 +1,1 @@
+"""World spatial module."""

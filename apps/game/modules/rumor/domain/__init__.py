@@ -1,0 +1,1 @@
+"""Rumor domain layer."""

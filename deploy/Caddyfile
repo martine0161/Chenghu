@@ -1,0 +1,12 @@
+{$CHENGHU_DOMAIN:localhost} {
+    handle /api/* {
+        reverse_proxy api:8000
+    }
+    handle /health {
+        reverse_proxy api:8000
+    }
+    handle {
+        root * /srv/web
+        file_server
+    }
+}
