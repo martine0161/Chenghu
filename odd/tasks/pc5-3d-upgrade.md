@@ -12,11 +12,11 @@ Feature tracking for pushing the baseline to GitHub and upgrading Chenghu's 3D r
 
 ## Tasks
 
-- [ ] `T1` (`S1`) — Initialize git, `.gitignore`, baseline commit, and push to `origin main` | route: inline | commit: pending
-- [ ] `T2` (`S2`) — Copy adapted Poly Haven textures and convert PC4 GLTF props to normalized `.obj` assets | route: inline | commit: pending
-- [ ] `T3` (`S3`) — Upgrade `OpenGLStoryRenderer`, `main.py`, and Fear Vision clue distinction + `F3` debug overlay | route: inline | commit: pending
-- [ ] `T4` (`S4`) — Add adapted 3D spatial, `.obj`, E2E climax/timeout, and renderer smoke tests | route: inline | commit: pending
-- [ ] `T5` (`S5`) — Run full verification (`ruff`, `import-linter`, `pytest`) and push to GitHub | route: inline | commit: pending
+- [x] `T1` (`S1`) — Initialize git, `.gitignore`, baseline commit, and push to `origin main` | route: inline | commit: 69aa170
+- [x] `T2` (`S2`) — Copy adapted Poly Haven textures and convert PC4 GLTF props to normalized `.obj` assets | route: inline | commit: pending
+- [x] `T3` (`S3`) — Upgrade `OpenGLStoryRenderer`, `main.py`, and Fear Vision clue distinction + `F3` debug overlay | route: inline | commit: pending
+- [x] `T4` (`S4`) — Add adapted 3D spatial, `.obj`, E2E climax/timeout, and renderer smoke tests | route: inline | commit: pending
+- [x] `T5` (`S5`) — Run full verification (`ruff`, `import-linter`, `pytest`) and push to GitHub | route: inline | commit: pending
 
 ## Log
 

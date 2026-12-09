@@ -80,3 +80,37 @@ def test_e2e_story_three_voices_defeat_caught() -> None:
             break
 
     assert session.snapshots()[0].outcome == GameOutcome.DEFEAT_CAUGHT
+
+
+def test_e2e_story_climax_escape_to_gate_yields_bitter_victory() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+    _, world_snap = session.snapshots()
+
+    for layout in world_snap.layouts[:2]:
+        _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
+        session.interact()
+        session.choose_dialogue_option(2)  # Panic -> reaches 3/3 -> CLIMAX_CHASE
+
+    assert session.snapshots()[0].outcome == GameOutcome.CLIMAX_CHASE
+    _walk_to(session, clock, world_snap.gate_pos.x, world_snap.gate_pos.z)
+    assert session.snapshots()[0].outcome == GameOutcome.VICTORY_BITTER
+
+
+def test_e2e_story_timeout_at_300_seconds() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+    _, world_snap = session.snapshots()
+
+    # Debunk scene 1 at t=110s to reset stall timer, then let 300s expire
+    clock.advance(110.0)
+    session.step()
+    _walk_to(session, clock, world_snap.layouts[0].clue_pos.x, world_snap.layouts[0].clue_pos.z)
+    session.interact()
+    _walk_to(session, clock, world_snap.layouts[0].witness_pos.x, world_snap.layouts[0].witness_pos.z)
+    session.interact()
+    session.choose_dialogue_option(1)
+
+    clock.advance(200.0)
+    session.step()
+    assert session.snapshots()[0].outcome == GameOutcome.DEFEAT_TIMEOUT

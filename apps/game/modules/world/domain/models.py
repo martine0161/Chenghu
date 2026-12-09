@@ -103,7 +103,7 @@ class PlayerState:
 class TigerEntity:
     stage: int = 1
     pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.0, -26.0))
-    speed: float = 5.6
+    speed: float = 4.6
 
     @property
     def active(self) -> bool:

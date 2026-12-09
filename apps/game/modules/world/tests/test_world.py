@@ -1,5 +1,7 @@
 """Unit tests for Story Mode 3D world, Fear Vision, and tiger pursuit."""
 
+import itertools
+
 from modules.world.public import TargetKind, WorldService
 
 
@@ -42,3 +44,33 @@ def test_tiger_stages_and_chases_stationary_player() -> None:
             caught = True
             break
     assert caught
+
+
+def test_all_story_waypoints_and_interactables_are_unobstructed() -> None:
+    world = WorldService()
+    snap = world.snapshot()
+    state = world._state
+
+    points = [snap.friend_pos]
+    for layout in snap.layouts:
+        points.extend([layout.clue_pos, layout.decoy_pos, layout.witness_pos])
+
+    for pt in points:
+        assert abs(pt.x) <= snap.half_x
+        assert snap.min_z <= pt.z <= snap.max_z
+        assert not state._collides_with_walls(pt.x, pt.z)
+
+    # Interpolated walk along the main street centerline from entrance to Scene 3 and back to gate
+    waypoints = [
+        (0.0, 21.0),
+        (0.0, 5.0),
+        (0.0, -8.0),
+        (0.0, -21.0),
+        (0.0, 23.0),
+    ]
+    for (x1, z1), (x2, z2) in itertools.pairwise(waypoints):
+        for step in range(21):
+            t = step / 20.0
+            x = x1 + (x2 - x1) * t
+            z = z1 + (z2 - z1) * t
+            assert not state._collides_with_walls(x, z)

@@ -79,7 +79,7 @@ class RumorState:
 
     match_duration_sec: float = 300.0
     panic_interval_sec: float = 120.0
-    climax_duration_sec: float = 12.0
+    climax_duration_sec: float = 14.0
     max_voices: int = 3
     belief_voices: int = 1
     elapsed_sec: float = 0.0

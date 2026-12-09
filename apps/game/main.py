@@ -41,6 +41,8 @@ def run_game() -> None:
                         )
                     elif event.key == pygame.K_f:
                         session.toggle_fear_vision()
+                    elif event.key == pygame.K_F3:
+                        renderer.toggle_debug()
                     elif event.key == pygame.K_e:
                         session.interact()
                     elif event.key == pygame.K_1:
