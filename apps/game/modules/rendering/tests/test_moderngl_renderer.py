@@ -21,14 +21,12 @@ def test_real_glb_models_load_and_normalize_cleanly() -> None:
             / "exotic-wildlife-hd-bengal-tiger-prowling-b1de9790.glb",
             1.55,
         ),
-        (GLB_DIR / "polyfork-market-stall-9d0b29" / "market-stall-9d0b29.glb", 3.6),
-        (
-            GLB_DIR
-            / "threedassets-lantern-watch-hanging-wall-lantern"
-            / "lantern-watch-hanging-wall-lantern.glb",
-            1.25,
-        ),
-        (GLB_DIR / "polyfork-family-traveller-9af47e" / "family-traveller-9af47e.glb", 1.85),
+        (GLB_DIR / "grab3d-fish-market-stall" / "fish-market-stall-light.glb", 3.6),
+        (GLB_DIR / "polyfork-chinese-octagonal-pagoda-e8d7aa" / "chinese-octagonal-pagoda-e8d7aa.glb", 16.5),
+        (GLB_DIR / "grab3d-paper-lantern-red" / "paper-lantern-red.glb", 0.85),
+        (GLB_DIR / "grab3d-market-cart" / "market-cart.glb", 2.1),
+        (GLB_DIR / "grab3d-medieval-villager" / "medieval-villager-light.glb", 1.85),
+        (GLB_DIR / "grab3d-judge" / "judge-light.glb", 1.92),
     )
     for path, height in models:
         parts = load_glb_parts(path, target_height=height)
