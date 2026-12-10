@@ -2,6 +2,7 @@
 
 import math
 
+import pytest
 from modules.world.public import Vec3, WorldService
 
 FAR_AWAY = Vec3(0.0, 1.7, 200.0)
@@ -83,3 +84,20 @@ def test_player_cannot_walk_through_a_character() -> None:
         world.move(1.0, 0.0, 0.05)
 
     assert world.snapshot().player.pos.distance_xz(witness) >= 0.7
+
+
+@pytest.mark.parametrize("lane", [x / 10 for x in range(-44, -17, 2)])
+@pytest.mark.parametrize(("start_z", "end_z", "yaw"), [(17.0, 10.0, 180.0), (-6.0, -15.0, 180.0), (-15.0, -7.0, 0.0)])
+def test_walking_through_a_chatting_pair_never_traps_the_player(
+    lane: float, start_z: float, end_z: float, yaw: float
+) -> None:
+    world = WorldService()
+    world.teleport_player(Vec3(lane, 1.7, start_z))
+    world.look(yaw - world.snapshot().player.yaw_deg, 0.0)
+
+    for _ in range(240):  # 4 s at 60 fps, twice the time the walk needs
+        world.step_crowd(1 / 60, 1)
+        world.move(1.0, 0.0, 1 / 60)
+
+    z = world.snapshot().player.pos.z
+    assert z < end_z if yaw == 180.0 else z > end_z

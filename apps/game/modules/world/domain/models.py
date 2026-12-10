@@ -180,6 +180,7 @@ class WorldState:
             self.player.pos = Vec3(self.player.pos.x, self.player.pos.y, nz)
 
         self._slide_around_people(dx, dz, step)
+        self._nudge_townsfolk()
 
         moved = math.hypot(self.player.pos.x - old_x, self.player.pos.z - old_z)
         if moved > 1e-4:
@@ -188,10 +189,8 @@ class WorldState:
             self.player.pos = Vec3(self.player.pos.x, bob_y, self.player.pos.z)
 
     def _slide_around_people(self, dx: float, dz: float, step: float) -> None:
-        """Push the player out of anyone's body and let them slide past it."""
-        bodies = [self.friend_pos, *(layout.witness_pos for layout in self.layouts)]
-        bodies += [person.pos for person in self.townsfolk]
-        for body in bodies:
+        """Slide past the story characters, who stand their ground."""
+        for body in [self.friend_pos, *(layout.witness_pos for layout in self.layouts)]:
             ox, oz = self.player.pos.x - body.x, self.player.pos.z - body.z
             dist = math.hypot(ox, oz)
             if dist >= BODY_DISTANCE:
@@ -200,11 +199,16 @@ class WorldState:
             side = -1.0 if (-nz * dx + nx * dz) < -1e-6 else 1.0
             sx = nx - nz * side * step / BODY_DISTANCE
             sz = nz + nx * side * step / BODY_DISTANCE
-            length = math.hypot(sx, sz)
-            px = body.x + sx / length * BODY_DISTANCE
-            pz = body.z + sz / length * BODY_DISTANCE
+            length = math.hypot(sx, sz) or 1.0
+            px = max(-self.half_x, min(self.half_x, body.x + sx / length * BODY_DISTANCE))
+            pz = max(self.min_z, min(self.max_z, body.z + sz / length * BODY_DISTANCE))
             if not self._collides_with_walls(px, pz):
                 self.player.pos = Vec3(px, self.player.pos.y, pz)
+
+    def _nudge_townsfolk(self) -> None:
+        """Townsfolk step aside, so a group of them can never trap the player."""
+        for person in self.townsfolk:
+            person.yield_to(self.player.pos, BODY_DISTANCE)
 
     def step_crowd(self, dt: float, voices: int) -> None:
         step_townsfolk(

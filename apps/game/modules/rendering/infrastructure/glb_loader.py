@@ -151,6 +151,9 @@ def load_glb_parts(
         )
         if detail_cell is not None:
             packed = decimate(packed, detail_cell)
+            if len(packed) == 0:
+                # Smaller than one grid cell: invisible, and the GPU rejects empty buffers.
+                continue
         tex_rgba, tex_size, base_color = _extract_material(mesh)
         parts.append(
             GlbMeshPart(

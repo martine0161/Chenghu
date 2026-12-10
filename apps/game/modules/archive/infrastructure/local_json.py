@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from pydantic import TypeAdapter
@@ -17,6 +18,7 @@ from packages.contracts import (
 from ..domain.ports import MatchArchivePort
 
 _HISTORY = TypeAdapter(list[MatchResultResponse])
+_LOG = logging.getLogger(__name__)
 
 
 class LocalJsonArchiveAdapter(MatchArchivePort):
@@ -25,7 +27,8 @@ class LocalJsonArchiveAdapter(MatchArchivePort):
     def __init__(self, file_path: Path | None = None) -> None:
         self._path = file_path or Path("data/local_matches.json")
 
-    def _load_all(self) -> list[MatchResultResponse]:
+    def _load_all(self) -> list[MatchResultResponse] | None:
+        """Return the history, or ``None`` when it exists but cannot be read right now."""
         if not self._path.exists():
             return []
         try:
@@ -34,7 +37,7 @@ class LocalJsonArchiveAdapter(MatchArchivePort):
             self._quarantine()
             return []
         except OSError:
-            return []
+            return None
 
     def _quarantine(self) -> None:
         """Keep the unreadable file aside so a new history can start."""
@@ -48,16 +51,17 @@ class LocalJsonArchiveAdapter(MatchArchivePort):
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._path.write_text(json.dumps(serialized, indent=2), encoding="utf-8")
-        except OSError:
+        except OSError as error:
             # Telemetry must never take the game down.
-            pass
+            _LOG.warning("Match history not saved to %s: %s", self._path, error)
 
     def record(self, payload: MatchResultCreate) -> MatchResultResponse:
         items = self._load_all()
-        next_id = (max((i.id for i in items), default=0)) + 1
+        next_id = (max((i.id for i in items or []), default=0)) + 1
         entry = MatchResultResponse(id=next_id, **payload.model_dump())
-        items.append(entry)
-        self._save_all(items)
+        # Never overwrite a history we could not read.
+        if items is not None:
+            self._save_all([*items, entry])
         return entry
 
     def stats(self) -> CollectiveRumorStats:

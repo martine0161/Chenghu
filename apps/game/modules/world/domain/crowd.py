@@ -63,6 +63,17 @@ class Townsperson:
         if abs(dx) + abs(dz) > 1e-6:
             self.heading = math.atan2(dx, dz)
 
+    def yield_to(self, other: Vec3, distance: float) -> None:
+        """Move out of the way of someone closer than ``distance``."""
+        ox, oz = self.pos.x - other.x, self.pos.z - other.z
+        gap = math.hypot(ox, oz)
+        if gap >= distance:
+            return
+        nx, nz = (ox / gap, oz / gap) if gap > 1e-6 else (1.0, 0.0)
+        x = max(-STREET_HALF_X, min(STREET_HALF_X, other.x + nx * distance))
+        z = max(STREET_MIN_Z, min(STREET_MAX_Z, other.z + nz * distance))
+        self.pos = Vec3(x, 0.0, z)
+
     def advance(self, dx: float, dz: float, speed: float, dt: float) -> None:
         length = math.hypot(dx, dz)
         if length < 1e-6:
@@ -127,7 +138,7 @@ def step_townsfolk(
             person.gesture = 1.0
             away_x = person.pos.x - tiger_pos.x
             away_z = person.pos.z - tiger_pos.z
-            # Run from the beast, drifting towards the exit gate (+Z).
+            # Run directly away from the beast, mostly along the street.
             person.advance(away_x * 0.35, abs(away_z) + 2.0 if away_z >= 0 else away_z, FLEE_SPEED, dt)
         elif person.pos.distance_xz(player_pos) <= NOTICE_RADIUS:
             person.face(player_pos.x, player_pos.z)

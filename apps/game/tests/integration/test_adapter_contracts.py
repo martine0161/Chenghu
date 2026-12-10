@@ -86,3 +86,21 @@ def test_http_archive_falls_back_on_invalid_reply(tmp_path: Path, body: str) -> 
 
     assert adapter.record(SAMPLE).id == 1
     assert fallback.stats().total_matches == 1
+
+
+def test_local_archive_keeps_history_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "local.json"
+    adapter = LocalJsonArchiveAdapter(file_path=path)
+    adapter.record(SAMPLE)
+    saved = path.read_text(encoding="utf-8")
+
+    def locked(*_args: object, **_kwargs: object) -> str:
+        raise PermissionError("file is locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", locked)
+        adapter.record(SAMPLE)
+
+    assert path.read_text(encoding="utf-8") == saved
