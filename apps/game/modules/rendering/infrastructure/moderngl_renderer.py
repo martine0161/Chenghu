@@ -14,10 +14,18 @@ from PIL import Image
 from pyglm import glm
 
 from .bloom import BloomChain
+from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
 from .clue_props import build_clue_props
 from .effects import GraphicsSettings, ending_fade
 from .glb_loader import load_glb_parts
-from .hud_panels import Fonts, draw_chase, draw_flash, draw_interrogation, draw_rules_card
+from .hud_panels import (
+    PROVERB,
+    Fonts,
+    draw_chase,
+    draw_flash,
+    draw_interrogation,
+    draw_rules_card,
+)
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
     MAX_BLOBS,
@@ -421,8 +429,8 @@ class ModernGLStoryRenderer:
         )
 
         # Typography & illustrated UI assets
-        self._font_xs = pygame.font.SysFont("segoeui,arial", 15)
-        self._font_sm = pygame.font.SysFont("segoeui,arial", 18, bold=True)
+        self._font_xs = pygame.font.SysFont("segoeui,arial", 18, bold=True)
+        self._font_sm = pygame.font.SysFont("segoeui,arial", 20, bold=True)
         self._font_md = pygame.font.SysFont("georgia,serif", 22, bold=True)
         self._font_lg = pygame.font.SysFont("georgia,serif", 38, bold=True)
         self._font_pinyin = pygame.font.SysFont("segoeui,dejavusans,arial", 23, bold=True)
@@ -778,6 +786,8 @@ class ModernGLStoryRenderer:
                     rim_color=(0.95, 0.55, 0.25),
                     rim_power=3.0,
                 )
+
+            self._draw_claw_wall(ticks_s)
 
             # Guardian lions at the entrance
             if self._mesh_lion:
@@ -1218,6 +1228,46 @@ class ModernGLStoryRenderer:
         self._draw_mesh_parts(mesh, cm, tint=tint, rim_color=rim_c, rim_power=rim_p)
         self._set_rig(enabled=False)
 
+    def _draw_tiger_face(self, tiger_model: glm.mat4, *, roaring: bool, ticks_s: float) -> None:
+        """Glaring eyes and open jaws: the stock model looks friendly without them."""
+
+        def part(x, y, z, sx, sy, sz, color, *, roll=0.0, glow=0.0) -> None:
+            m = glm.translate(tiger_model, glm.vec3(x, y, z))
+            m = glm.rotate(m, roll, glm.vec3(0, 0, 1))
+            m = glm.scale(m, glm.vec3(sx, sy, sz))
+            self._draw_box_matrix(m, color, emissive=glow)
+
+        for side in (-1.0, 1.0):
+            # Slanted slits under heavy dark brows.
+            part(side * 0.25, 1.17, 3.0, 0.19, 0.055, 0.06, (1.0, 0.04, 0.0, 1.0),
+                 roll=side * 0.45, glow=2.6 if roaring else 1.7)
+            part(side * 0.26, 1.25, 3.02, 0.28, 0.07, 0.08, (0.05, 0.02, 0.01, 1.0), roll=side * 0.45)
+        gape = 0.24 if roaring else 0.15 + 0.02 * math.sin(ticks_s * 9.0)
+        part(0.0, 0.84 - gape / 2, 3.1, 0.24, gape, 0.08, (0.16, 0.0, 0.0, 1.0))
+        ivory = (0.98, 0.93, 0.80, 1.0)
+        for side in (-1.0, 1.0):
+            # Each fang narrows in three steps down to a point.
+            y = 0.89
+            for width, height in ((0.06, 0.06), (0.04, 0.05), (0.018, 0.045)):
+                part(side * 0.12, y - height / 2, 3.18, width, height, 0.045, ivory, glow=0.2)
+                y -= height
+
+    def _draw_claw_wall(self, ticks_s: float) -> None:
+        """A lamp-lit plaster wall with the swaying shadow the third witness fears."""
+        self._draw_box(
+            0.0, WALL_HEIGHT / 2, WALL_Z, WALL_WIDTH, WALL_HEIGHT, 0.3,
+            (0.62, 0.48, 0.32, 1.0), emissive=0.06,
+        )
+        self._draw_box(
+            0.0, WALL_HEIGHT + 0.15, WALL_Z, WALL_WIDTH + 0.5, 0.3, 0.6, (0.22, 0.07, 0.06, 1.0)
+        )
+        for index, stroke in enumerate(claw_strokes(ticks_s)):
+            # Each stroke sits a hair further out, so overlaps do not flicker.
+            m = glm.translate(glm.mat4(1.0), glm.vec3(stroke.x, stroke.y, WALL_Z + 0.17 + index * 0.001))
+            m = glm.rotate(m, stroke.angle, glm.vec3(0, 0, 1))
+            m = glm.scale(m, glm.vec3(stroke.length, stroke.width, 0.02))
+            self._draw_box_matrix(m, (0.05, 0.02, 0.04, 1.0))
+
     def _draw_tiger(
         self,
         stage: int,
@@ -1239,8 +1289,14 @@ class ModernGLStoryRenderer:
         leap = abs(math.sin(ticks_s * 7.0)) * 0.28 if galloping else 0.0
         tm = glm.translate(glm.mat4(1.0), glm.vec3(tx, leap, tz))
         tm = glm.rotate(tm, yaw, glm.vec3(0, 1, 0))
+        # The model is very long: shorten it and pull it back so its head, not its
+        # chest, leads the position the game uses.
+        tm = glm.translate(tm, glm.vec3(0.0, 0.0, -0.8))
+        tm = glm.scale(tm, glm.vec3(1.0, 1.0, 0.62))
         if galloping and self._hud.pouncing:
-            tm = glm.scale(tm, glm.vec3(1.12, 0.68, 1.12))
+            # Rear up before the leap.
+            tm = glm.rotate(tm, -0.2, glm.vec3(1, 0, 0))
+            tm = glm.scale(tm, glm.vec3(1.15, 1.15, 1.0))
         if galloping:
             # Rock the body along its spine so every bound has weight.
             tm = glm.rotate(tm, math.sin(ticks_s * 14.0) * 0.11, glm.vec3(1, 0, 0))
@@ -1265,12 +1321,13 @@ class ModernGLStoryRenderer:
                 self._draw_mesh_parts(
                     self._mesh_tiger,
                     tm,
-                    tint=(1.0, 0.92, 0.88, 1.0),
-                    emissive=0.10 * pulse,
-                    rim_color=(0.75, 0.18, 0.05),
-                    rim_power=4.5,
+                    tint=(0.78, 0.60, 0.48, 1.0),
+                    emissive=0.02 * pulse,
+                    rim_color=(0.45, 0.03, 0.01),
+                    rim_power=4.8,
                 )
                 self._set_rig(enabled=False)
+                self._draw_tiger_face(tm, roaring=self._hud.pouncing, ticks_s=ticks_s)
         else:
             self._draw_box(tx, 1.0, tz, 1.4, 1.2, 2.2, (0.9, 0.35, 0.1, 1.0), emissive=0.3)
 
@@ -1596,8 +1653,9 @@ class ModernGLStoryRenderer:
             f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
             f"Voces del rumor: {self._voices}/3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
         )
-        rows = [(ts, cy - 170), (ls, cy - 105)]
-        y = cy - 40
+        proverb = fit_text(self._font_sm, f"«{PROVERB}»", (255, 210, 110), room)
+        rows = [(ts, cy - 185), (ls, cy - 122), (proverb, cy - 78)]
+        y = cy - 30
         for index, line in enumerate(why):
             rows.append((self._font_sm.render(line, True, color if index == 0 else (240, 240, 245)), y))
             y += 30

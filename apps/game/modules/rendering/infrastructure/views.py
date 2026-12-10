@@ -41,3 +41,4 @@ class HudView:
     pouncing: bool = False
     gate_opens_in: float = 0.0
     chase_time_left: float = 0.0
+    escape_wins: bool = True

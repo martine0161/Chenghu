@@ -42,17 +42,17 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="¡Vi rayas naranjas y negras junto al carro del forastero! ¡Él trajo una bestia!",
                 answers=(
                     Answer(
-                        "¿Las rayas se movían o se quedaban todo el rato quietas?",
+                        "¿Las rayas se movían, o estuvieron quietas todo el tiempo?",
                         "Quietas... colgaban ahí. Pensé que la bestia estaba agazapada.",
                         correct=True,
                     ),
                     Answer(
-                        "¿La bestia era más grande o más pequeña que el mismo carro?",
-                        "¡Enorme! ¡Mucho más grande! ¿Ve que también la imagina?",
+                        "¿Las rayas eran más anaranjadas o más negras con esa luz?",
+                        "¡Qué importa el color! ¡Eran rayas de tigre, y punto!",
                     ),
                     Answer(
-                        "¿El forastero llegó antes o después de que salieran las rayas?",
-                        "¡Antes! ¡Primero él y luego las rayas! ¡Él la trajo!",
+                        "¿El forastero estaba junto a su carro cuando usted las vio?",
+                        "¡Ahí mismo, tan tranquilo! ¡Claro, si él la trajo!",
                     ),
                 ),
             ),
@@ -61,16 +61,16 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="Quietas, sí... pero eran rayas de tigre. ¿Qué otra cosa iban a ser?",
                 answers=(
                     Answer(
-                        "Un retazo de seda teñida, enganchado en un clavo.",
+                        "Una tela suya recién teñida, que quedó colgando.",
                         "Es... es mi seda. La teñí esta tarde. Nunca hubo rayas de nada.",
                         correct=True,
                     ),
                     Answer(
-                        "Unos sacos de especias, colgados junto al carro.",
+                        "Los sacos del forastero, llenos de especias rojas.",
                         "¿Especias a rayas? ¡Se está burlando! ¡Era la bestia!",
                     ),
                     Answer(
-                        "El lomo de un perro grande, echado junto al carro.",
+                        "El lomo de un perro grande, dormido junto al carro.",
                         "¡Ningún perro es naranja! ¡Usted la está encubriendo!",
                     ),
                 ),
@@ -85,7 +85,7 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="¡El mercader gritó que un tigre pasó por aquí! ¡Mire las vasijas y las huellas!",
                 answers=(
                     Answer(
-                        "Cuando él gritó, ¿tú qué alcanzaste a ver?",
+                        "Cuando él gritó, ¿qué llegaste a ver tú mismo?",
                         "Ver... nada. Salí y ya estaban las vasijas tiradas y esas huellas.",
                         correct=True,
                     ),
@@ -104,7 +104,7 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="No lo vi... ¿pero las huellas? ¡Algún animal dejó eso!",
                 answers=(
                     Answer(
-                        "Tienen las uñas marcadas: un tigre las esconde.",
+                        "Las uñas se ven marcadas, y un felino las guarda.",
                         "Uñas... como las del perro del carnicero. Me asusté de un perro.",
                         correct=True,
                     ),
@@ -147,7 +147,7 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="Se mecen, sí... Entonces, ¿qué es lo que se mueve ahí?",
                 answers=(
                     Answer(
-                        "Una rama de pino que se mece frente al farol.",
+                        "El pino que tapa la llama cada vez que sopla.",
                         "Una rama... Casi doy la alarma por la sombra de una rama.",
                         correct=True,
                     ),

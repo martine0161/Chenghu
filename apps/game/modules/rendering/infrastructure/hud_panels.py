@@ -15,10 +15,16 @@ MUTED = (188, 193, 212)
 GREEN = (110, 245, 180)
 RED = (255, 105, 95)
 
+PROVERB = "Si una persona dice que hay un tigre, no le crees. Si lo dicen tres, sí."
+
 RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
     (
         "LA HISTORIA",
-        ("En el mercado corre un rumor: «hay un tigre». Nadie lo ha visto.",),
+        (
+            "En el mercado corre un rumor: «hay un tigre». Nadie lo ha visto.",
+            PROVERB,
+            "Aquí, además, se vuelve real.",
+        ),
         GOLD,
     ),
     (
@@ -138,6 +144,9 @@ def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
         else f"¡EL PORTÓN ESTÁ ABIERTO! Te quedan {hud.chase_time_left:.0f} s"
     )
     _centered(target, fonts.md.render(gate, True, GREEN), 142)
+    if not hud.escape_wins:
+        warning = "No desmentiste a nadie: aunque escapes, la mentira gana."
+        _centered(target, fonts.sm.render(warning, True, GOLD), 176)
 
     _box(target, pygame.Rect(width // 2 - 280, height - 118, 560, 94), (10, 12, 22, 220), RED)
     keys = "Shift: correr   ·   A / D: esquivar el zarpazo"
