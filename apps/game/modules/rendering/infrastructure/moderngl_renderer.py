@@ -1289,7 +1289,9 @@ class ModernGLStoryRenderer:
             self._scene_prog["u_rim_power"].value = rim_p
             self._emit(self._shapes[piece.shape], m)
 
-    def _draw_tiger_face(self, tiger_model: glm.mat4, *, roaring: bool, ticks_s: float) -> None:
+    def _draw_tiger_face(
+        self, tiger_model: glm.mat4, *, roaring: bool, ticks_s: float, eyes_only: bool = False
+    ) -> None:
         """Glaring eyes and open jaws: the stock model looks friendly without them."""
 
         def part(x, y, z, sx, sy, sz, color, *, roll=0.0, glow=0.0) -> None:
@@ -1303,6 +1305,8 @@ class ModernGLStoryRenderer:
             part(side * 0.25, 1.17, 3.0, 0.19, 0.055, 0.06, (1.0, 0.04, 0.0, 1.0),
                  roll=side * 0.45, glow=2.6 if roaring else 1.7)
             part(side * 0.26, 1.25, 3.02, 0.28, 0.07, 0.08, (0.05, 0.02, 0.01, 1.0), roll=side * 0.45)
+        if eyes_only:
+            return
         gape = 0.24 if roaring else 0.15 + 0.02 * math.sin(ticks_s * 9.0)
         part(0.0, 0.84 - gape / 2, 3.1, 0.24, gape, 0.08, (0.16, 0.0, 0.0, 1.0))
         ivory = (0.98, 0.93, 0.80, 1.0)
@@ -1368,14 +1372,15 @@ class ModernGLStoryRenderer:
             if stage == 2:
                 # A shadow of a tiger: see-through, so it must not cast one itself.
                 if not self._shadow_pass:
+                    self._draw_tiger_face(tm, roaring=False, ticks_s=ticks_s, eyes_only=True)
                     self._translucent.append(
                         lambda: self._draw_mesh_parts(
                             self._mesh_tiger,
                             tm,
-                            tint=(0.35, 0.08, 0.12, 0.48),
-                            emissive=0.15,
-                            rim_color=(1.0, 0.18, 0.22),
-                            rim_power=1.8,
+                            tint=(0.06, 0.02, 0.03, 0.62),
+                            emissive=0.0,
+                            rim_color=(0.75, 0.10, 0.08),
+                            rim_power=3.6,
                         )
                     )
             else:
