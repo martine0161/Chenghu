@@ -1,7 +1,11 @@
 """The interrogation script must not give the right answer away."""
 
+import re
+
 import pytest
-from modules.rumor.public import INTERROGATIONS, SectorId
+from modules.rumor.public import INTERROGATIONS, RumorService, SectorId
+from shared.clock import FakeClock
+from shared.events import EventBus
 
 QUESTIONS = [q for i in INTERROGATIONS.values() for q in i.questions]
 
@@ -28,3 +32,15 @@ def test_length_never_points_at_the_right_answer() -> None:
         shortest += right == min(lengths)
     assert longest <= len(QUESTIONS) // 2
     assert shortest <= len(QUESTIONS) // 2
+
+
+def _stems(text: str) -> set[str]:
+    return {word[:4] for word in re.findall(r"\w+", text.lower()) if len(word) >= 4}
+
+
+@pytest.mark.parametrize("sector_id", list(SectorId))
+def test_matching_words_with_the_clue_never_finds_the_answer(sector_id: SectorId) -> None:
+    clue = _stems(RumorService(clock=FakeClock(), event_bus=EventBus()).snapshot().sectors[sector_id].clue_text)
+    answers = INTERROGATIONS[sector_id].questions[1].answers
+    right = next(len(_stems(a.text) & clue) for a in answers if a.correct)
+    assert max(len(_stems(a.text) & clue) for a in answers if not a.correct) > right

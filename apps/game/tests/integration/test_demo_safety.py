@@ -173,7 +173,7 @@ def test_the_interrogation_keeps_the_clue_in_sight() -> None:
     _open_dialogue(session)
 
     assert session.active_dialogue is not None
-    assert "seda" in session.active_dialogue.clue.lower()
+    assert "retazo" in session.active_dialogue.clue.lower()
 
 
 @pytest.mark.parametrize(
