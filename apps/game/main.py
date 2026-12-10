@@ -21,6 +21,7 @@ from modules.rendering.public import (
     ModernGLStoryRenderer,
     TownspersonView,
 )
+from modules.rumor.public import SectorId
 from session import GameSession
 from shared.clock import PausableClock, SystemClock
 
@@ -29,6 +30,7 @@ def _hud_view(session: GameSession) -> HudView:
     rumor, world = session.snapshots()
     dialogue = session.active_dialogue
     flash = session.flash()
+    card = session.clue_card()
     return HudView(
         dialogue=None
         if dialogue is None
@@ -51,6 +53,8 @@ def _hud_view(session: GameSession) -> HudView:
         gate_opens_in=world.tiger.gate_opens_in_sec,
         chase_time_left=rumor.climax_remaining_sec,
         escape_wins=rumor.debunked_count > 0,
+        clue_card=card,
+        clue_card_text=rumor.sectors[SectorId(card)].clue_text if card else "",
     )
 
 

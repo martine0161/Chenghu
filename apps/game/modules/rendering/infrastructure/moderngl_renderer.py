@@ -15,6 +15,7 @@ from pyglm import glm
 
 from .bloom import BloomChain
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
+from .clue_art import draw_clue_card
 from .clue_props import build_clue_props
 from .costumes import COSTUMES, SHAPES, lathe_vertices
 from .effects import GraphicsSettings, ending_fade
@@ -1488,6 +1489,10 @@ class ModernGLStoryRenderer:
                 self._draw_dialogue_card("friend", prompt_lines, (70, 215, 235))
             elif any(prompt_lines):
                 self._draw_bottom_banner([line for line in prompt_lines if line])
+            if panel.clue_card is not None and not self._paused:
+                draw_clue_card(
+                    self._hud_surface, self._font_md, self._font_sm, panel.clue_card, panel.clue_card_text
+                )
             if panel.flash_kind is not None:
                 draw_flash(self._hud_surface, self._fonts(), panel.flash_kind, panel.flash_strength)
 

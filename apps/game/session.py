@@ -29,6 +29,8 @@ from shared.events import EventBus
 from packages.contracts import EndingType, MatchResultCreate
 
 QUESTION_SEC = 30.0
+# How long the drawing of a proof stays on screen.
+CLUE_CARD_SEC = 7.0
 FLASH_SEC = 3.0
 # After picking an answer the options move, so a double press would pick one blind.
 ANSWER_LOCK_SEC = 1.0
@@ -85,6 +87,7 @@ class GameSession:
         self._escaped = False
         self._caught = False
         self._flash: tuple[str, float] | None = None
+        self._examined: tuple[str, float] | None = None
         self.status_banner: str = (
             'Amigo: "¿Qué haces tirado? ¿Un tigre?" — Pulsa [E] para levantarte y entrar al mercado.'
         )
@@ -267,6 +270,7 @@ class GameSession:
         if target.kind == TargetKind.CLUE:
             self._rumor.inspect_clue(sector_id)
             self._audio.play_cue("clue_found")
+            self._examined = (sector_id.value, self._clock.now())
             self.status_banner = f"Encontraste: {sector.clue_text} Ahora habla con el testigo."
         elif target.kind == TargetKind.DECOY:
             self.status_banner = f"{sector.decoy_text} Esto no explica el rumor."
@@ -282,6 +286,7 @@ class GameSession:
             self._ask(sector_id, step=0)
 
     def _ask(self, sector_id: SectorId, step: int) -> None:
+        self._examined = None
         interrogation = INTERROGATIONS[sector_id]
         question = interrogation.questions[step]
         answers = list(question.answers)
@@ -336,6 +341,15 @@ class GameSession:
         if self.active_dialogue is None:
             return 0.0
         return max(0.0, min(1.0, (self.active_dialogue.deadline - self._clock.now()) / QUESTION_SEC))
+
+    def clue_card(self) -> str | None:
+        """The sector whose proof should be drawn on screen right now, if any."""
+        if self._examined is None or self.active_dialogue is not None:
+            return None
+        sector_id, since = self._examined
+        if self._rumor.snapshot().outcome != GameOutcome.IN_PROGRESS:
+            return None
+        return sector_id if self._clock.now() - since < CLUE_CARD_SEC else None
 
     def flash(self) -> tuple[str, float] | None:
         """The latest big event ("calm", "error" or "tiger") and its fading strength."""
