@@ -19,9 +19,9 @@ repository root.
 5. **¿Cómo funciona el reflejo?** Se escala la vista en Y por -1, se dibuja a
    media resolución y se lee en coordenadas de pantalla con Fresnel. Solo sirve
    para un plano.
-6. **¿Cómo transforman las normales?** Con `mat3(u_model)`, que solo es exacto con
-   rotación y escala uniforme. Lo correcto para escalas no uniformes es la
-   inversa transpuesta; es una limitación conocida.
+6. **¿Cómo transforman las normales?** Con la inversa transpuesta de la matriz del
+   modelo. Con escala no uniforme, usar `mat3(u_model)` dejaría la normal
+   inclinada respecto a la superficie. (`shaders.py`)
 7. **¿Dónde está la corrección gamma?** No está implementada. Habría que
    linealizar las texturas y codificar a sRGB después del *tone mapping*.
 8. **¿Por qué transponen la matriz antes de enviarla?** `bytes()` de PyGLM la
@@ -31,6 +31,14 @@ repository root.
    código corre en la pasada de sombra. (`shaders.py`)
 10. **¿Cómo funciona el bloom?** Un umbral en el primer nivel, cinco reducciones y
     una ampliación aditiva con filtro tienda. (`bloom.py`)
+
+11. **¿Cómo dibujan los objetos transparentes?** Al final, después de lo sólido.
+    Primero solo la profundidad y luego el color sin escribirla, para que el tigre
+    no muestre sus triángulos internos. No proyectan sombra. (`moderngl_renderer.py`)
+12. **¿Desde dónde se ilumina el reflejo?** Desde la cámara reflejada bajo el piso,
+    y se descarta todo lo que queda bajo el plano. (`moderngl_renderer.py`, `shaders.py`)
+13. **¿Cómo hicieron los sombreros?** Son superficies de revolución: un perfil de
+    puntos que se gira alrededor del eje vertical. (`costumes.py`)
 
 ## Questions about the game
 
@@ -47,7 +55,7 @@ repository root.
 
 ## Limitations to admit before being asked
 
-- No gamma correction, no normal maps or PBR, flat normals on loaded models.
+- No gamma correction, no normal maps or PBR.
 - Only the main light casts shadows.
 - Not every line is voiced: recordings that contradicted the script were removed
   and those lines show subtitles only.

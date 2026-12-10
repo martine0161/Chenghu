@@ -22,7 +22,7 @@ Spoken lines are in Spanish, ready to read aloud.
 | 2:10 | `Esc`, `Esc`, then `F1` | "Ahora la parte gráfica: cada técnica se puede apagar en vivo." |
 | 2:20 | Toggle `F6`, `F4`, `F2` one at a time, looking at the ground and lanterns | See the table below. |
 | 3:20 | Walk to the plaza and look at the wall | "La testigo cree ver las garras de la bestia. Es la sombra de un pino." |
-| 3:50 | Examine that clue, then give two wrong answers | "Si alimentamos el rumor, el miedo le da cuerpo." |
+| 3:50 | Examine that clue, then give two wrong answers | "Miren: ahora son dos personas, y con la tercera se vuelve real." |
 | 4:10 | Sprint with `Shift`, dodge with `A`/`D`, reach the gate | "Ahora hay que escapar de lo que nosotros mismos creamos." |
 | 4:30 | Ending screen | Read the «porque…» lines: the game explains the result. |
 
