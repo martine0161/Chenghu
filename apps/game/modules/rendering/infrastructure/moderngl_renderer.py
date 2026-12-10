@@ -26,6 +26,7 @@ from .hud_panels import (
     draw_flash,
     draw_interrogation,
     draw_rules_card,
+    ending_copy,
 )
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
@@ -1579,7 +1580,7 @@ class ModernGLStoryRenderer:
         for text, color in (
             (f"TIEMPO {mins:02d}:{secs:02d}", (255, 120, 105) if rem <= 60 else (245, 240, 230)),
             (f"TESTIGOS DESMENTIDOS {debunked}/{total}", (140, 245, 190)),
-            ("LO CREEN", (255, 175, 120)),
+            ("PERSONAS CONVENCIDAS", (255, 175, 120)),
         ):
             surface = self._font_sm.render(text, True, color)
             self._hud_surface.blit(surface, (x, 15))
@@ -1689,29 +1690,7 @@ class ModernGLStoryRenderer:
         overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         overlay.fill((8, 9, 16, int(225 * opacity)))
         self._hud_surface.blit(overlay, (0, 0))
-        endings = {
-            "victory_full": (
-                "VICTORIA PLENA — LA VERDAD DISIPÓ EL MIEDO",
-                "La mentira muere cuando alguien mira los hechos. No dejaste que tuviera cuerpo.",
-                (90, 245, 175),
-            ),
-            "victory_bitter": (
-                "VICTORIA AMARGA — FRENASTE AL TIGRE, PERO QUEDÓ DUDA",
-                "Evitaste la tragedia a tiempo, pero una mentira ya echó raíz en el mercado.",
-                (255, 215, 105),
-            ),
-            "defeat_caught": (
-                "DERROTA — TRES PERSONAS HICIERON AL TIGRE",
-                "Nadie vio un tigre... hasta que tres voces lo señalaron. Toda difamación tiene precio.",
-                (255, 85, 85),
-            ),
-            "defeat_timeout": (
-                "DERROTA — EL SILENCIO ALIMENTÓ LA MENTIRA",
-                "Se acabaron los 5 minutos y el miedo cerró el mercado.",
-                (255, 145, 85),
-            ),
-        }
-        title, lesson, color = endings[outcome]
+        title, lesson, color = ending_copy(outcome, self._voices)
         room = self.width - 80
         ts = fit_text(self._font_lg, title, color, room)
         ls = fit_text(self._font_md, lesson, (240, 240, 245), room)
@@ -1721,7 +1700,7 @@ class ModernGLStoryRenderer:
         elapsed = int(max(0.0, 300.0 - self._remaining_sec))
         score = (
             f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
-            f"Personas que lo creen: {self._voices} de 3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
+            f"Personas convencidas: {self._voices} de 3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
         )
         proverb = fit_text(self._font_sm, f"«{PROVERB}»", (255, 210, 110), room)
         rows = [(ts, cy - 185), (ls, cy - 122), (proverb, cy - 78)]

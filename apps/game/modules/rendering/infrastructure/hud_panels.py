@@ -48,12 +48,48 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         "PIERDES",
         (
             "si se acaba el tiempo, o si el rumor crece tanto que te alcanza.",
-            "El rumor crece cuando te equivocas, callas o tardas demasiado.",
-            "Ya lo cree 1 persona; a la tercera, es real. Solo aguantas 1 error.",
+            "Si fallas, callas o pasas 2 minutos sin avanzar, convences a otra persona.",
+            "Ya hay 1 convencida; a la tercera, el tigre es real. Solo aguantas 1 error.",
         ),
         RED,
     ),
 )
+
+
+_ENDINGS = {
+    "victory_full": (
+        "VICTORIA PLENA — LA VERDAD DISIPÓ EL MIEDO",
+        "La mentira muere cuando alguien mira los hechos. No dejaste que tuviera cuerpo.",
+        (90, 245, 175),
+    ),
+    "victory_bitter": (
+        "VICTORIA AMARGA — FRENASTE AL TIGRE, PERO QUEDÓ DUDA",
+        "Evitaste la tragedia a tiempo, pero una mentira ya echó raíz en el mercado.",
+        (255, 215, 105),
+    ),
+    "defeat_caught": (
+        "DERROTA — TRES PERSONAS HICIERON AL TIGRE",
+        "Nadie vio un tigre... hasta que tres voces lo señalaron. Toda difamación tiene precio.",
+        (255, 85, 85),
+    ),
+    "defeat_timeout": (
+        "DERROTA — EL SILENCIO ALIMENTÓ LA MENTIRA",
+        "Se acabaron los 5 minutos y el miedo cerró el mercado.",
+        (255, 145, 85),
+    ),
+}
+
+
+def ending_copy(outcome: str, voices: int) -> tuple[str, str, tuple[int, int, int]]:
+    """Title, lesson and colour of an ending."""
+    if outcome == "victory_bitter" and voices >= 3:
+        # The player got away from a tiger that did become real.
+        return (
+            "VICTORIA AMARGA — ESCAPASTE, PERO EL RUMOR SIGUE VIVO",
+            "Tres personas lo creyeron y el tigre existió. Te salvó la verdad que sí mostraste.",
+            _ENDINGS[outcome][2],
+        )
+    return _ENDINGS[outcome]
 
 
 @dataclass(frozen=True)
