@@ -83,10 +83,7 @@ npm run test:web
 
 ![Live technique panel](docs/screenshots/techniques.jpg)
 
-For presenting the project see the [demo script](docs/DEMO.md) and the
-[defense notes](docs/DEFENSE.md). Asset licenses are listed in
-[CREDITS](apps/game/assets/CREDITS.md); known weaknesses in the
-[backlog](docs/BACKLOG.md).
+Asset licenses are listed in [CREDITS](apps/game/assets/CREDITS.md).
 
 ## Optional Backend & Web Portal
 
@@ -112,5 +109,5 @@ docker compose up -d --build
 | `apps/api/` | FastAPI + SQLite backend for collective rumor statistics |
 | `apps/web/` | Web portal for custom domain (`index.html`, `styles.css`, `app.js`) |
 | `packages/contracts/` | Shared Pydantic v2 DTOs between `game` and `api` |
-| `docs/` | [GDD](docs/GDD.md), [Architecture](docs/architecture.md), [ADR-0001](docs/adr/0001-naming-and-architecture.md), [ADR-0002](docs/adr/0002-interrogation-and-chase.md), [Demo](docs/DEMO.md), [Defense](docs/DEFENSE.md) |
+| `docs/` | [GDD](docs/GDD.md), [Architecture](docs/architecture.md), [ADR-0001](docs/adr/0001-naming-and-architecture.md), [ADR-0002](docs/adr/0002-interrogation-and-chase.md) |
 | `deploy/` | `Dockerfile.api`, `Caddyfile`, and `docker-compose.yml` |
