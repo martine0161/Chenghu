@@ -250,6 +250,7 @@ class ModernGLStoryRenderer:
         self.width = width
         self.height = height
         self.debug_mode = False
+        self._paused = False
         self._hidden = hidden
         self._cursor_grabbed = False
         self._fov = 70.0
@@ -644,8 +645,10 @@ class ModernGLStoryRenderer:
         active_dialogue_sector: str | None = None,
         has_nearby_target: bool = False,
         townsfolk: Sequence[TownspersonView] = (),
+        paused: bool = False,
     ) -> None:
-        self._sync_cursor(started, outcome)
+        self._paused = paused
+        self._sync_cursor(started and not paused, outcome)
         ticks_s = pygame.time.get_ticks() * 0.001
 
         # Smooth cinematic FOV zoom when interrogating a witness
@@ -1288,11 +1291,28 @@ class ModernGLStoryRenderer:
             if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
                 self._draw_ending_screen(cx, cy, outcome)
 
+        if self._paused:
+            self._draw_pause_screen(cy)
+
         raw = pygame.image.tobytes(self._hud_surface, "RGBA", True)
         self._hud_tex.write(raw)
         self._hud_tex.use(0)
         self._hud_prog["u_hud"].value = 0
         self._hud_vao.render(moderngl.TRIANGLES)
+
+    def _draw_pause_screen(self, cy: int) -> None:
+        shade = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        shade.fill((8, 9, 16, 190))
+        self._hud_surface.blit(shade, (0, 0))
+        rows = (
+            (self._font_lg, "PAUSA", (255, 210, 110), -110),
+            (self._font_md, "[ESC] Continuar    [R] Reiniciar    [Q] Salir", (240, 240, 245), -30),
+            (self._font_sm, "WASD mover · Shift correr · Mouse mirar", (190, 195, 215), 40),
+            (self._font_sm, "F Vista del Miedo · E examinar y hablar · 1 / 2 responder", (190, 195, 215), 72),
+        )
+        for font, text, color, offset in rows:
+            surface = font.render(text, True, color)
+            self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, cy + offset))
 
     def _draw_title_screen(self, cx: int, cy: int) -> None:
         if self._title_art is not None:
@@ -1485,7 +1505,7 @@ class ModernGLStoryRenderer:
         title, lesson, color = endings[outcome]
         ts = self._font_lg.render(title, True, color)
         ls = self._font_md.render(lesson, True, (240, 240, 245))
-        sub = self._font_sm.render("Pulsa [R] para Reiniciar  |  [ESC] para Salir", True, (185, 190, 210))
+        sub = self._font_sm.render("Pulsa [R] para Reiniciar  |  [Q] para Salir", True, (185, 190, 210))
         self._hud_surface.blit(ts, ((self.width - ts.get_width()) // 2, cy - 65))
         self._hud_surface.blit(ls, ((self.width - ls.get_width()) // 2, cy))
         self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 72))

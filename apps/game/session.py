@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import random
 from dataclasses import dataclass
 
@@ -77,6 +78,7 @@ class GameSession:
         self.started = True
         self._last_step_time = self._clock.now()
         self._rumor.reset_clock()
+        self._audio.start_ambience()
         self._audio.play_cue("awakening_friend")
 
     def _finish_awakening(self) -> None:
@@ -85,6 +87,15 @@ class GameSession:
         self._audio.play_cue("guide_start")
         self.status_banner = (
             "Avanza al Puesto de Sedas. Pulsa [F] (Vista del Miedo) para hallar la prueba [E]."
+        )
+
+    @property
+    def is_over(self) -> bool:
+        return self._rumor.snapshot().outcome in (
+            GameOutcome.VICTORY_FULL,
+            GameOutcome.VICTORY_BITTER,
+            GameOutcome.DEFEAT_CAUGHT,
+            GameOutcome.DEFEAT_TIMEOUT,
         )
 
     def toggle_fear_vision(self) -> None:
@@ -162,7 +173,10 @@ class GameSession:
 
         if self.active_dialogue is None:
             self._world.look(dyaw, dpitch)
+            stride = self._stride()
             self._world.move(forward, strafe, dt, sprint=sprint)
+            if self._stride() != stride:
+                self._audio.play_cue("footstep")
             if snap.outcome == GameOutcome.IN_PROGRESS:
                 self._check_proximity_callouts(snap)
 
@@ -172,6 +186,10 @@ class GameSession:
                 self._rumor.mark_caught_by_tiger()
             elif escaped:
                 self._rumor.mark_escaped_gate()
+
+    def _stride(self) -> int:
+        """Index of the current step, derived from the head-bob cycle."""
+        return int(self._world.snapshot().player.bob_phase // math.pi)
 
     def _check_proximity_callouts(self, snap: RumorSnapshot) -> None:
         wsnap = self._world.snapshot()

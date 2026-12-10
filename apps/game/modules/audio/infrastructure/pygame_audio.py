@@ -8,12 +8,22 @@ import numpy as np
 import pygame
 
 from ..domain.ports import AudioPort
+from .ambience import (
+    synthesize_footstep,
+    synthesize_heartbeat_loop,
+    synthesize_market_loop,
+)
+
+AMBIENCE_CHANNEL = 0
+HEARTBEAT_CHANNEL = 1
 
 SAMPLE_RATE = 22050
 
 
 def synthesize_cue_pcm(cue_id: str, sample_rate: int = SAMPLE_RATE) -> np.ndarray:
     """Synthesize a lightweight mono int16 PCM waveform for any Story Mode cue."""
+    if cue_id == "footstep":
+        return synthesize_footstep()
     if cue_id == "fear_vision_on":
         t = np.linspace(0.0, 0.30, int(sample_rate * 0.30), False)
         freq = np.linspace(240.0, 520.0, t.size)
@@ -70,6 +80,14 @@ class NullAudioAdapter(AudioPort):
     def __init__(self) -> None:
         self.cues_played: list[str] = []
         self.tension: int = 1
+        self.ambience_on = False
+        self.paused = False
+
+    def start_ambience(self) -> None:
+        self.ambience_on = True
+
+    def set_paused(self, paused: bool) -> None:
+        self.paused = paused
 
     def play_cue(self, cue_id: str) -> None:
         self.cues_played.append(cue_id)
@@ -84,14 +102,20 @@ class PygameAudioAdapter(AudioPort):
     def __init__(self, audio_dir: Path | None = None) -> None:
         self._dir = audio_dir or (Path(__file__).resolve().parents[3] / "assets" / "audio")
         self._enabled = False
-        self._tension_sound: pygame.mixer.Sound | None = None
+        self._ambience: pygame.mixer.Sound | None = None
+        self._heartbeats: dict[int, pygame.mixer.Sound] = {}
         self._cue_cache: dict[str, pygame.mixer.Sound] = {}
         self._current_voices = 1
         try:
             if not pygame.mixer.get_init():
                 pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=1, buffer=512)
+            # The loops own two channels so voices and effects never cut them off.
+            pygame.mixer.set_reserved(2)
+            self._ambience = self._pcm_to_sound(synthesize_market_loop())
+            self._heartbeats = {
+                level: self._pcm_to_sound(synthesize_heartbeat_loop(level)) for level in (2, 3)
+            }
             self._enabled = True
-            self._tension_sound = self._build_heartbeat_sound()
         except pygame.error:
             self._enabled = False
 
@@ -117,22 +141,35 @@ class PygameAudioAdapter(AudioPort):
         except pygame.error:
             pass
 
+    def start_ambience(self) -> None:
+        if not self._enabled or self._ambience is None:
+            return
+        pygame.mixer.stop()
+        channel = pygame.mixer.Channel(AMBIENCE_CHANNEL)
+        channel.set_volume(0.55)
+        channel.play(self._ambience, loops=-1, fade_ms=1500)
+
     def set_tension(self, voices: int) -> None:
         self._current_voices = voices
-        if not self._enabled or self._tension_sound is None:
+        heartbeat = self._heartbeats.get(min(voices, 3))
+        if not self._enabled or heartbeat is None:
             return
-        if voices >= 2:
-            self._tension_sound.set_volume(0.25 if voices == 2 else 0.5)
-            self._tension_sound.play()
+        channel = pygame.mixer.Channel(HEARTBEAT_CHANNEL)
+        channel.set_volume(0.40 if voices == 2 else 0.75)
+        channel.play(heartbeat, loops=-1)
+        # The market hushes as fear takes over.
+        pygame.mixer.Channel(AMBIENCE_CHANNEL).set_volume(0.35 if voices == 2 else 0.15)
+
+    def set_paused(self, paused: bool) -> None:
+        if not self._enabled:
+            return
+        if paused:
+            pygame.mixer.pause()
+        else:
+            pygame.mixer.unpause()
 
     @staticmethod
     def _pcm_to_sound(pcm: np.ndarray) -> pygame.mixer.Sound:
         mixer_cfg = pygame.mixer.get_init()
         channels = mixer_cfg[2] if mixer_cfg is not None else 1
         return pygame.sndarray.make_sound(adapt_pcm_for_channels(pcm, channels))
-
-    def _build_heartbeat_sound(self) -> pygame.mixer.Sound:
-        t = np.linspace(0, 0.25, int(SAMPLE_RATE * 0.25), False)
-        wave = np.sin(2 * np.pi * 55.0 * t) * np.exp(-12.0 * t)
-        pcm = (wave * 16000).astype(np.int16)
-        return self._pcm_to_sound(pcm)
