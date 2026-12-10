@@ -51,7 +51,7 @@ def test_walking_without_dodging_never_escapes() -> None:
 
 
 def test_sprinting_in_a_straight_line_is_not_enough_from_deep_in_the_market() -> None:
-    for z in (-6.0, -18.0):
+    for z in (-6.0, -18.0, -21.0, -24.0):
         assert _run(_chase_from(z), sprint=True, reaction_sec=None) == "caught"
 
 

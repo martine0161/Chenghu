@@ -29,6 +29,7 @@ def _interrogate(session: GameSession, clock: FakeClock, index: int, answers: li
     _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
     session.interact()
     for answer in answers:
+        clock.advance(1.1)
         session.choose_dialogue_option(answer)
 
 

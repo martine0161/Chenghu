@@ -18,11 +18,11 @@ We are building a PyGame videogame for a university computer graphics project (2
 ### 2. Architecture: Modular Monolith + Hexagonal (Per Module)
 - Each functional module under `apps/game/modules/<name>/` owns its `domain/`, `application/`, `infrastructure/`, `tests/`, and a single `public.py` boundary.
 - Cross-module communication uses `public.py` facades or domain events (`shared/`), enforced by import boundary checks.
-- Pure domain logic never imports `pygame`, `time`, or `random` directly; time and randomness are injected via `ClockPort` and `RngPort` for deterministic testing.
+- Pure domain logic never imports `pygame`, `time`, or `random` directly; time is injected through `ClockPort` and randomness through a seeded `random.Random`, so tests are deterministic.
 
 ### 3. Backend Integration: Offline-First Dual Adapter
 - `apps/api` (FastAPI) and `apps/web` live in the monorepo and deploy via Docker + Caddy on a VPS.
-- Because live university demos cannot fail on campus Wi-Fi or server downtime, any persistence/leaderboard port provides both `HttpApiAdapter` and a zero-dependency `LocalJsonAdapter` fallback.
+- Because live university demos cannot fail on campus Wi-Fi or server downtime, any persistence/leaderboard port provides both `HttpApiArchiveAdapter` and a zero-dependency `LocalJsonArchiveAdapter` fallback.
 
 ## Consequences
 

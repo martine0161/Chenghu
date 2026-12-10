@@ -1,27 +1,37 @@
 # Improvement Backlog
 
-Known weaknesses, ordered by how visible they are in a live demo.
+Known weaknesses found by reviewing the game as a grader would (2026-12-10),
+ordered by impact. Size: S (under an hour), M (a few hours), L (more).
 
-## Player-visible
+## Player experience
 
-| # | Weakness | Suggested fix |
-|---|----------|---------------|
-| 1 | Dialogue portraits do not resemble the 3D witnesses | Render portraits from the actual models |
-| 2 | Only two character meshes, so townsfolk repeat | Add two or three CC0 characters |
+| # | Weakness | Suggested fix | Size |
+|---|----------|---------------|------|
+| 1 | Several lines have no recorded voice | Record them again from the current script | M |
+| 2 | Fixed 1280x720 window: small text on a projector | Add full screen with scaling (`F11`) | M |
+| 3 | The silk seller and the magistrate share one model; the boy looks like the friend | Tint them differently or add characters | M |
+
+## Graphics
+
+| # | Weakness | Suggested fix | Size |
+|---|----------|---------------|------|
+| 4 | Normals use `mat3(u_model)`, wrong under non-uniform scale | Use the inverse transpose | S |
+| 5 | No gamma/sRGB handling | Linearize textures and encode after tone mapping, then retune lights | M |
+| 6 | The claw wall hides the pagoda, and the tiger reads as stacked blocks up close | Narrow the wall; replace the tiger model | M |
 
 ## Delivery
 
-| # | Weakness | Suggested fix |
-|---|----------|---------------|
-| 3 | Several assets have no confirmed license (see `apps/game/assets/CREDITS.md`) | Check each download page, or replace the asset |
-| 4 | Several models exceed the 2 MB asset rule, and two are not used at all | Delete the unused ones and ship pre-decimated versions |
-| 5 | The API accepts unauthenticated writes with open CORS | Add a rate limit and restrict origins |
+| # | Weakness | Suggested fix | Size |
+|---|----------|---------------|------|
+| 7 | Several assets have no confirmed license and the repository has no `LICENSE` | Check each source page or replace the asset | M |
+| 8 | Confirm the grader has access to the private repository | Invite them or hand in an archive | S |
+| 9 | Several assets exceed the 2 MB rule; two models are unused | Delete the unused ones, ship decimated versions | S |
+| 10 | The API accepts unauthenticated writes with open CORS | Add a rate limit and restrict origins | S |
 
 ## Code health
 
-| # | Weakness | Suggested fix |
-|---|----------|---------------|
-| 6 | The legacy `opengl_renderer.py` is unused | Delete it with its smoke test |
-| 7 | `moderngl_renderer.py` is still very large | Split the HUD into its own module |
-| 8 | Street bounds, character heights and garland rows are duplicated between modules and shaders | Define each once |
-| 9 | The web end-to-end test does not run in CI | Add it to the workflow (needs a token with `workflow` scope) |
+| # | Weakness | Suggested fix | Size |
+|---|----------|---------------|------|
+| 11 | The legacy `opengl_renderer.py` is unused but still imported | Delete it with its smoke test and the `.obj` models | S |
+| 12 | `moderngl_renderer.py` is very large | Split scene and HUD further | M |
+| 13 | The web end-to-end test does not run in CI | Add it to the workflow (needs a token with `workflow` scope) | S |

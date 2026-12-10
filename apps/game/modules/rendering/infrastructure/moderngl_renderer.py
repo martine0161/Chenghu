@@ -196,7 +196,8 @@ CROWD_TINTS = (
     (0.70, 0.95, 1.00, 1.0),
 )
 BARREL_SPOTS = ((5.1, 8.2), (-4.9, -4.5), (4.8, -10.0), (-5.2, -16.8), (5.0, -17.5))
-MOON_LIGHT_DIR = (0.48, 0.74, 0.36)
+# Shared by the sky and the shadows, so the moon on screen is the light source.
+MOON_LIGHT_DIR = (0.24, 0.36, -0.90)
 
 
 @dataclass
@@ -274,7 +275,8 @@ class ModernGLStoryRenderer:
         pygame.display.set_caption("CHENGHU — Tres personas hacen un tigre")
 
         self.ctx = moderngl.create_context()
-        self.ctx.enable(moderngl.DEPTH_TEST | moderngl.BLEND)
+        # PROGRAM_POINT_SIZE lets the particle shader size its points.
+        self.ctx.enable(moderngl.DEPTH_TEST | moderngl.BLEND | moderngl.PROGRAM_POINT_SIZE)
         self.ctx.blend_func = (moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA)
 
         self._scene_prog = self.ctx.program(vertex_shader=SCENE_VERT, fragment_shader=SCENE_FRAG)
@@ -1106,7 +1108,7 @@ class ModernGLStoryRenderer:
         self._sky_prog["u_inv_view_proj"].write(_mat4_bytes(glm.inverse(proj * rotation_only)))
         self._sky_prog["u_horizon"].value = horizon
         self._sky_prog["u_zenith"].value = zenith
-        self._sky_prog["u_moon_dir"].value = (0.22, 0.42, -0.88)
+        self._sky_prog["u_moon_dir"].value = MOON_LIGHT_DIR
         self._sky_prog["u_moon_col"].value = moon_col
         self._sky_prog["u_stars"].value = stars
         self._sky_prog["u_time"].value = ticks_s

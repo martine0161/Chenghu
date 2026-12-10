@@ -26,6 +26,7 @@ class DialogueView:
     options: tuple[str, ...]
     reaction: str
     time_left: float
+    clue: str = ""
 
 
 @dataclass(frozen=True)

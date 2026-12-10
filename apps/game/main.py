@@ -12,7 +12,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 import pygame
-from controls import KeyAction, route_key
+from controls import KeyAction, answer_for_key, route_key, should_pause_on_focus_loss
 from modules.archive.public import HttpApiArchiveAdapter, LocalJsonArchiveAdapter
 from modules.audio.public import PygameAudioAdapter
 from modules.rendering.public import (
@@ -39,6 +39,7 @@ def _hud_view(session: GameSession) -> HudView:
             witness_line=dialogue.witness_line,
             options=tuple(answer.text for answer in dialogue.answers),
             reaction=dialogue.reaction,
+            clue=dialogue.clue,
             time_left=session.time_to_answer(),
         ),
         flash_kind=flash[0] if flash else None,
@@ -173,12 +174,15 @@ def run_game() -> None:
                         renderer.toggle_debug()
                     elif event.key == pygame.K_e:
                         session.interact()
-                    elif event.key == pygame.K_1:
-                        session.choose_dialogue_option(1)
-                    elif event.key == pygame.K_2:
-                        session.choose_dialogue_option(2)
-                    elif event.key == pygame.K_3:
-                        session.choose_dialogue_option(3)
+                    elif (option := answer_for_key(event.key)) is not None:
+                        session.choose_dialogue_option(option)
+                elif should_pause_on_focus_loss(
+                    event.type,
+                    playing=session.started and not session.is_over,
+                    paused=clock.paused,
+                ):
+                    clock.pause()
+                    audio.set_paused(True)
                 elif clock.paused:
                     continue
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:

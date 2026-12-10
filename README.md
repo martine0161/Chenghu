@@ -7,6 +7,22 @@ A 3D first-person PyGame + ModernGL (OpenGL 3.3 Core) psychological quest inspir
 | Fear Vision | Interrogation | The tiger |
 |---|---|---|
 | ![Fear Vision](docs/screenshots/fear-vision.jpg) | ![Interrogation](docs/screenshots/interrogation.jpg) | ![Tiger](docs/screenshots/tiger.jpg) |
+| **Rules on the title screen** | **The claws on the wall** | **Ending that explains why** |
+| ![Title](docs/screenshots/title.jpg) | ![Claw shadow](docs/screenshots/claw-shadow.jpg) | ![Ending](docs/screenshots/ending.jpg) |
+
+## How to Play
+
+A rumor says there is a tiger in the night market. Nobody has seen it. If one
+person says it, you do not believe it; if three do, you do — and here it also
+becomes real.
+
+1. Find the proof at each of the 3 scenes (`F` makes it glow) and examine it (`E`).
+2. Question the witness: first doubt the story, then show what it really was.
+3. **You win** by debunking all three. **You lose** if the 5 minutes run out or
+   the tiger catches you. A second mistake releases it: sprint to the gate and
+   dodge its pounces. Escaping only counts if you debunked at least one witness.
+
+Full rules in the [GDD](docs/GDD.md).
 
 ## Requirements
 
@@ -15,6 +31,9 @@ A 3D first-person PyGame + ModernGL (OpenGL 3.3 Core) psychological quest inspir
 - Node.js, only for the web portal end-to-end test
 
 ## Quick Path
+
+Windows (PowerShell). On Linux or macOS use `uv run` instead of the
+`.venv\Scripts` paths, for example `uv run python apps/game/main.py`.
 
 ```powershell
 # 1. Install dependencies
@@ -60,12 +79,14 @@ npm run test:web
 | Planar reflection on the wet ground, weighted by Fresnel (`F6`) | `shaders.py`, `moderngl_renderer.py` |
 | Multi-pass bloom over a five-level mip chain (`F4`) | `bloom.py` |
 | 4x multisample anti-aliasing in an HDR framebuffer (`F5`) | `moderngl_renderer.py` |
-| Blinn-Phong point lights, fog, Fresnel auras, ACES tone mapping | `shaders.py`, `moderngl_renderer.py` |
+| Three Blinn-Phong point lights, diffuse garland glow, exponential fog, Fresnel auras, ACES tone mapping | `shaders.py`, `moderngl_renderer.py` |
 
 ![Live technique panel](docs/screenshots/techniques.jpg)
 
-For presenting the project see the [demo script](docs/DEMO.md). Asset licenses
-are listed in [CREDITS](apps/game/assets/CREDITS.md).
+For presenting the project see the [demo script](docs/DEMO.md) and the
+[defense notes](docs/DEFENSE.md). Asset licenses are listed in
+[CREDITS](apps/game/assets/CREDITS.md); known weaknesses in the
+[backlog](docs/BACKLOG.md).
 
 ## Optional Backend & Web Portal
 
@@ -77,7 +98,8 @@ are listed in [CREDITS](apps/game/assets/CREDITS.md).
 $env:CHENGHU_API_URL="http://localhost:8000"
 .\.venv\Scripts\python.exe apps\game\main.py
 
-# Production deploy (API + Caddy web portal with auto-HTTPS)
+# Production deploy (API + Caddy web portal).
+# Set CHENGHU_DOMAIN to your domain for public HTTPS; it defaults to localhost.
 cd deploy
 docker compose up -d --build
 ```
@@ -90,5 +112,5 @@ docker compose up -d --build
 | `apps/api/` | FastAPI + SQLite backend for collective rumor statistics |
 | `apps/web/` | Web portal for custom domain (`index.html`, `styles.css`, `app.js`) |
 | `packages/contracts/` | Shared Pydantic v2 DTOs between `game` and `api` |
-| `docs/` | [GDD](docs/GDD.md), [Architecture](docs/architecture.md), and [ADR-0001](docs/adr/0001-naming-and-architecture.md) |
+| `docs/` | [GDD](docs/GDD.md), [Architecture](docs/architecture.md), [ADR-0001](docs/adr/0001-naming-and-architecture.md), [ADR-0002](docs/adr/0002-interrogation-and-chase.md), [Demo](docs/DEMO.md), [Defense](docs/DEFENSE.md) |
 | `deploy/` | `Dockerfile.api`, `Caddyfile`, and `docker-compose.yml` |

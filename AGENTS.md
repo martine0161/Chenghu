@@ -31,7 +31,7 @@ Chenghu follows a **Modular Monolith + per-module Hexagonal Architecture (Ports 
 ## 4. Repository Hygiene (What MUST NOT Be Committed)
 
 - **Never commit:** `.venv/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `.import_linter_cache/`, local SQLite/JSON runtime files (`data/*.db`, `data/*.json`), `.env` files, logs (`*.log`), or local AI/agent tracking folders (`odd/`).
-- **No redundant `.gitkeep` files:** Keep `.gitkeep` only inside genuinely empty directories (e.g. `apps/game/assets/audio/`, `apps/game/assets/fonts/`). Remove `.gitkeep` as soon as real files are added to a folder.
+- **No redundant `.gitkeep` files:** Keep `.gitkeep` only inside genuinely empty directories (e.g. `apps/game/assets/fonts/`). Remove `.gitkeep` as soon as real files are added to a folder.
 - **Assets discipline:** Keep binary textures/models/audio lightweight (< 2 MB per file) and CC0 or properly licensed.
 
 ## 5. Mandatory Verification Before Opening a PR

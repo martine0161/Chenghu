@@ -1,1 +1,1 @@
-"""Shared kernel primitives (EventBus, ClockPort, RngPort, Result)."""
+"""Shared kernel primitives: event bus and clock port."""
