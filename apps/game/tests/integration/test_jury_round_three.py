@@ -1,7 +1,7 @@
 """Behaviour asked for by the third jury round."""
 
 from modules.world.public import Vec3
-from session import CLUE_CARD_SEC, GameSession
+from session import BANNER_SEC, CLUE_CARD_SEC, GameSession
 from shared.clock import FakeClock
 
 
@@ -50,3 +50,23 @@ def test_the_picture_gets_out_of_the_way_of_the_questions() -> None:
 
     assert session.active_dialogue is not None
     assert session.clue_card() is None
+
+
+def test_walking_away_from_a_proof_closes_its_picture() -> None:
+    session, _ = _session()
+    _examine_first_clue(session)
+    here = session.snapshots()[1].player.pos
+
+    session._world.teleport_player(Vec3(here.x + 2.0, here.y, here.z))
+
+    assert session.clue_card() is None
+
+
+def test_old_messages_leave_the_screen() -> None:
+    session, clock = _session()
+    _examine_first_clue(session)
+    assert any("Encontraste" in line for line in session.prompt_lines())
+
+    clock.advance(BANNER_SEC + 0.1)
+
+    assert not any("Encontraste" in line for line in session.prompt_lines())

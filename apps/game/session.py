@@ -22,7 +22,7 @@ from modules.rumor.public import (
     SectorId,
     TigerMaterialized,
 )
-from modules.world.public import InteractableTarget, TargetKind, WorldService, WorldSnapshot
+from modules.world.public import InteractableTarget, TargetKind, Vec3, WorldService, WorldSnapshot
 from shared.clock import ClockPort
 from shared.events import EventBus
 
@@ -31,6 +31,10 @@ from packages.contracts import EndingType, MatchResultCreate
 QUESTION_SEC = 30.0
 # How long the drawing of a proof stays on screen.
 CLUE_CARD_SEC = 7.0
+# Walking this far from the proof puts its drawing away.
+CLUE_CARD_REACH = 1.5
+# A message older than this is stale and leaves the screen.
+BANNER_SEC = 8.0
 FLASH_SEC = 3.0
 # After picking an answer the options move, so a double press would pick one blind.
 ANSWER_LOCK_SEC = 1.0
@@ -87,7 +91,7 @@ class GameSession:
         self._escaped = False
         self._caught = False
         self._flash: tuple[str, float] | None = None
-        self._examined: tuple[str, float] | None = None
+        self._examined: tuple[str, float, Vec3] | None = None
         self.status_banner: str = (
             'Amigo: "¿Qué haces tirado? ¿Un tigre?" — Pulsa [E] para levantarte y entrar al mercado.'
         )
@@ -115,6 +119,15 @@ class GameSession:
         self.status_banner = (
             "Ve al Puesto de Sedas. Pulsa [F] y la prueba verdadera brillará."
         )
+
+    @property
+    def status_banner(self) -> str:
+        return self._banner
+
+    @status_banner.setter
+    def status_banner(self, text: str) -> None:
+        self._banner = text
+        self._banner_since = self._clock.now()
 
     @property
     def is_over(self) -> bool:
@@ -270,7 +283,8 @@ class GameSession:
         if target.kind == TargetKind.CLUE:
             self._rumor.inspect_clue(sector_id)
             self._audio.play_cue("clue_found")
-            self._examined = (sector_id.value, self._clock.now())
+            here = self._world.snapshot().player.pos
+            self._examined = (sector_id.value, self._clock.now(), here)
             self.status_banner = f"Encontraste: {sector.clue_text} Ahora habla con el testigo."
         elif target.kind == TargetKind.DECOY:
             self.status_banner = f"{sector.decoy_text} Esto no explica el rumor."
@@ -346,8 +360,10 @@ class GameSession:
         """The sector whose proof should be drawn on screen right now, if any."""
         if self._examined is None or self.active_dialogue is not None:
             return None
-        sector_id, since = self._examined
+        sector_id, since, where = self._examined
         if self._rumor.snapshot().outcome != GameOutcome.IN_PROGRESS:
+            return None
+        if self._world.snapshot().player.pos.distance_xz(where) > CLUE_CARD_REACH:
             return None
         return sector_id if self._clock.now() - since < CLUE_CARD_SEC else None
 
@@ -415,10 +431,13 @@ class GameSession:
         target = self.nearest_target()
         if target is not None:
             action = "hablar con el testigo" if target.kind == TargetKind.WITNESS else "examinar el objeto"
-            return [f"Pulsa [E] para {action}", self.status_banner]
+            return [f"Pulsa [E] para {action}", self._fresh_banner()]
         if self._world.has_townsperson_nearby():
-            return ["Pulsa [E] para escuchar al vecino", self.status_banner]
-        return [self.status_banner]
+            return ["Pulsa [E] para escuchar al vecino", self._fresh_banner()]
+        return [self._fresh_banner()]
+
+    def _fresh_banner(self) -> str:
+        return self._banner if self._clock.now() - self._banner_since < BANNER_SEC else ""
 
     def snapshots(self) -> tuple[RumorSnapshot, WorldSnapshot]:
         return self._rumor.snapshot(), self._world.snapshot()

@@ -29,7 +29,8 @@ During the match the HUD shows the clock, the number of witnesses debunked, a
 three-slot meter of convinced people (`PERSONAS CONVENCIDAS`) and the current step
 (`Paso 1 de 2` find the proof, `Paso 2 de 2` question the witness) with a direction
 arrow and distance. A proof already in hand takes priority over the story order.
-Examining a proof shows a drawing of it for 7 seconds.
+Examining a proof shows a drawing of it for 7 seconds, or until the player walks
+away. Other messages leave the screen after 8 seconds.
 
 ## Flow
 

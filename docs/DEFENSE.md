@@ -13,9 +13,11 @@ repository root.
    cuando la luz es rasante. Si es demasiado grande, la sombra se despega del
    objeto (*peter-panning*). (`shaders.py`)
 3. **¿Qué es PCF?** Se promedian los resultados de 9 comparaciones de
-   profundidad, no 9 profundidades. (`shaders.py`)
+   profundidad, no 9 profundidades. Por eso la textura usa filtro `NEAREST`.
+   (`shaders.py`)
 4. **¿Por qué proyección ortográfica para la luz principal?** Es direccional: sus
-   rayos son paralelos. El volumen sigue al jugador.
+   rayos son paralelos. El volumen sigue al jugador a lo largo de la calle, en
+   pasos de un téxel para que los bordes no parpadeen. (`shadow_matrix`)
 5. **¿Cómo funciona el reflejo?** Se escala la vista en Y por -1, se dibuja a
    media resolución y se lee en coordenadas de pantalla con Fresnel. Solo sirve
    para un plano.
@@ -39,6 +41,9 @@ repository root.
     y se descarta todo lo que queda bajo el plano. (`moderngl_renderer.py`, `shaders.py`)
 13. **¿Cómo hicieron los sombreros?** Son superficies de revolución: un perfil de
     puntos que se gira alrededor del eje vertical. (`costumes.py`)
+14. **¿La sombra de la garra la calcula el *shadow map*?** No. Es geometría oscura
+    animada sobre el muro, un recurso artístico para que la historia se lea. El
+    *shadow map* corresponde solo a la luna. (`claw_shadow.py`)
 
 ## Questions about the game
 

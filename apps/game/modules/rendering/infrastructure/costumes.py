@@ -57,6 +57,8 @@ class Costume:
     dye: Color = (1.0, 1.0, 1.0, 0.0)
     # Height of the neck in the mesh: everything below is clothing.
     neck: float = 1.5
+    # How far from the centre the hands start: skin past this keeps its colour.
+    wrist: float = 9.0
     scale: float = 1.0
     pieces: tuple[Piece, ...] = ()
 
@@ -73,6 +75,7 @@ COSTUMES: dict[str, Costume] = {
     "prejudice": Costume(
         dye=(0.86, 0.14, 0.36, 0.82),
         neck=1.55,
+        wrist=0.60,
         pieces=(
             Piece("dome", (0.0, 1.785, -0.025), (0.31, 0.19, 0.33), ROSE, pitch=0.12),
             Piece("cap", (0.0, 1.80, -0.022), (0.315, 0.028, 0.335), ORANGE, pitch=0.12),
@@ -84,6 +87,7 @@ COSTUMES: dict[str, Costume] = {
     "gossip": Costume(
         dye=(0.12, 0.38, 0.88, 0.78),
         neck=1.40,
+        wrist=0.47,
         scale=0.80,
         pieces=(
             Piece("cone", (0.0, 1.755, -0.01), (0.52, 0.19, 0.52), STRAW, pitch=0.08),
@@ -94,6 +98,7 @@ COSTUMES: dict[str, Costume] = {
     "condemnation": Costume(
         dye=(0.40, 0.10, 0.62, 0.80),
         neck=1.55,
+        wrist=0.60,
         scale=1.08,
         pieces=(
             Piece("cap", (0.0, 1.84, -0.02), (0.29, 0.17, 0.29), BLACK),

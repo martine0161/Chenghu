@@ -176,7 +176,7 @@ def draw_interrogation(
         target.blit(label, (rect.x + 16, rect.y + (46 - label.get_height()) // 2))
         option_y += 54
 
-    hint = fonts.xs.render("Responde con las teclas 1, 2 o 3", True, MUTED)
+    hint = fonts.xs.render(answer_hint(len(dialogue.options)), True, MUTED)
     target.blit(hint, (text_x, y + height - 54))
 
     bar = pygame.Rect(text_x, y + height - 24, room, 10)
@@ -186,8 +186,19 @@ def draw_interrogation(
     pygame.draw.rect(target, GOLD if dialogue.time_left > 0.33 else RED, fill, border_radius=5)
 
 
+def answer_hint(options: int) -> str:
+    """Which keys answer right now: wrong options disappear from the list."""
+    keys = [str(number) for number in range(1, options + 1)]
+    if len(keys) == 1:
+        return f"Responde con la tecla {keys[0]}"
+    return f"Responde con las teclas {', '.join(keys[:-1])} o {keys[-1]}"
+
+
 def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
     width, height = target.get_size()
+    # The green gate is right behind these lines: they need their own background.
+    backdrop = pygame.Rect(width // 2 - 330, 88, 660, 84 if hud.escape_wins else 118)
+    _box(target, backdrop, (10, 12, 22, 225))
     _centered(target, fit_text(fonts.lg, "¡CORRE AL PORTÓN VERDE!", RED, width - 60), 94)
     gate = (
         f"El portón se abre en {hud.gate_opens_in:.0f} s: ¡aguanta!"

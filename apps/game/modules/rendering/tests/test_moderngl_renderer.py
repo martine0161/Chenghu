@@ -374,3 +374,11 @@ def test_a_lantern_behind_a_surface_adds_no_shine() -> None:
         assert top_of_the_slab(1) == top_of_the_slab(0)
     finally:
         renderer.close()
+
+
+def test_shadow_depths_are_never_blended_before_comparing() -> None:
+    renderer = _hidden_renderer()
+    try:
+        assert renderer._shadow_tex.filter == (moderngl.NEAREST, moderngl.NEAREST)
+    finally:
+        renderer.close()

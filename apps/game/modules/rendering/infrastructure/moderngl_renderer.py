@@ -250,6 +250,21 @@ def _make_plane_vertices(w: float, d: float) -> np.ndarray:
     return np.asarray(pts, dtype=np.float32)
 
 
+def shadow_matrix(center_z: float) -> glm.mat4:
+    """Orthographic view from the moon over 60 m of street around `center_z`.
+
+    The area follows the player in whole shadow texels, so edges do not shimmer.
+    """
+    to_moon = glm.normalize(glm.vec3(*MOON_LIGHT_DIR))
+    view = glm.lookAt(to_moon * 60.0, glm.vec3(0.0), glm.vec3(0, 1, 0))
+    center = view * glm.vec4(0.0, 0.0, center_z, 1.0)
+    texel = 60.0 / SHADOW_SIZE
+    x = math.floor(center.x / texel) * texel
+    y = math.floor(center.y / texel) * texel
+    depth = -center.z
+    return glm.ortho(x - 30.0, x + 30.0, y - 30.0, y + 30.0, depth - 50.0, depth + 60.0) * view
+
+
 class ModernGLStoryRenderer:
     """OpenGL 3.3 Core Story Mode renderer with GLB models, FBO post-FX, and illustrated UI."""
 
@@ -295,6 +310,8 @@ class ModernGLStoryRenderer:
         self._shadow_prog = self.ctx.program(vertex_shader=SHADOW_VERT, fragment_shader=SHADOW_FRAG)
         self._shadow_tex = self.ctx.depth_texture((SHADOW_SIZE, SHADOW_SIZE))
         self._shadow_tex.compare_func = ""
+        # The shader compares raw depths itself: blending them first gives wrong edges.
+        self._shadow_tex.filter = (moderngl.NEAREST, moderngl.NEAREST)
         self._shadow_tex.repeat_x = False
         self._shadow_tex.repeat_y = False
         self._shadow_fbo = self.ctx.framebuffer(depth_attachment=self._shadow_tex)
@@ -1053,11 +1070,7 @@ class ModernGLStoryRenderer:
         self, player_pos: tuple[float, float, float], draw_world: Callable[[], None]
     ) -> None:
         """Depth pass from the moon, centred slightly ahead of the player."""
-        center = glm.vec3(0.0, 0.0, round(player_pos[2] - 6.0))
-        eye = center + glm.normalize(glm.vec3(*MOON_LIGHT_DIR)) * 60.0
-        light_vp = glm.ortho(-30.0, 30.0, -30.0, 30.0, 10.0, 120.0) * glm.lookAt(
-            eye, center, glm.vec3(0, 1, 0)
-        )
+        light_vp = shadow_matrix(player_pos[2] - 6.0)
         self._shadow_prog["u_light_vp"].write(_mat4_bytes(light_vp))
         self._scene_prog["u_light_vp"].write(_mat4_bytes(light_vp))
         self._shadow_fbo.use()
@@ -1274,6 +1287,7 @@ class ModernGLStoryRenderer:
             cm = glm.scale(cm, glm.vec3(outfit.scale))
             self._scene_prog["u_dye"].value = outfit.dye
             self._scene_prog["u_dye_top"].value = outfit.neck
+            self._scene_prog["u_dye_reach"].value = outfit.wrist
         self._set_rig(
             enabled=True, height=height, walk=walk, phase=phase, gesture=gesture, time=ticks_s
         )
