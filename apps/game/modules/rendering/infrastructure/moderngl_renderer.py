@@ -1208,25 +1208,36 @@ class ModernGLStoryRenderer:
             )
             text_x = x0 + 210
 
-        header = self._font_md.render(lines[0], True, border_rgb)
-        self._hud_surface.blit(header, (text_x, y0 + 22))
+        header = self._font_sm.render(lines[0], True, border_rgb)
+        self._hud_surface.blit(header, (text_x, y0 + 20))
         if len(lines) > 1:
             body = lines[1]
             shown = body[: max(1, int(len(body) * self._dialogue_reveal))]
-            self._hud_surface.blit(self._font_sm.render(shown, True, (245, 240, 230)), (text_x, y0 + 64))
+            if len(shown) > 84:
+                split_at = shown.rfind(" ", 0, 84)
+                if split_at <= 0:
+                    split_at = 84
+                l1, l2 = shown[:split_at], shown[split_at:].lstrip()
+                self._hud_surface.blit(self._font_xs.render(l1, True, (245, 240, 230)), (text_x, y0 + 54))
+                self._hud_surface.blit(self._font_xs.render(l2, True, (215, 215, 225)), (text_x, y0 + 78))
+            else:
+                self._hud_surface.blit(self._font_xs.render(shown, True, (245, 240, 230)), (text_x, y0 + 58))
         if len(lines) > 2:
-            # Two visual decision cards
-            c1 = pygame.Surface((420, 48), pygame.SRCALPHA)
-            pygame.draw.rect(c1, (20, 75, 85, 210), c1.get_rect(), border_radius=8)
-            pygame.draw.rect(c1, (80, 235, 240, 200), c1.get_rect(), 2, border_radius=8)
-            c1.blit(self._font_sm.render("[1] Mostrar prueba real", True, (235, 255, 255)), (16, 12))
-            self._hud_surface.blit(c1, (text_x, y0 + 128))
+            # Two sleek deduction decision cards with actual story arguments
+            opt1 = lines[2]
+            opt2 = lines[3] if len(lines) > 3 else "[2] Ignorar el rumor"
+            card_w = max(80, min(460, (w - (text_x - x0) - 44) // 2))
+            c1 = pygame.Surface((card_w, 54), pygame.SRCALPHA)
+            pygame.draw.rect(c1, (18, 72, 84, 220), c1.get_rect(), border_radius=8)
+            pygame.draw.rect(c1, (80, 235, 240, 210), c1.get_rect(), 2, border_radius=8)
+            c1.blit(self._font_xs.render(opt1, True, (235, 255, 255)), (12, 17))
+            self._hud_surface.blit(c1, (text_x, y0 + 124))
 
-            c2 = pygame.Surface((420, 48), pygame.SRCALPHA)
-            pygame.draw.rect(c2, (85, 22, 30, 210), c2.get_rect(), border_radius=8)
-            pygame.draw.rect(c2, (245, 90, 95, 200), c2.get_rect(), 2, border_radius=8)
-            c2.blit(self._font_sm.render("[2] Alimentar el miedo / Ignorar", True, (255, 235, 235)), (16, 12))
-            self._hud_surface.blit(c2, (text_x + 440, y0 + 128))
+            c2 = pygame.Surface((card_w, 54), pygame.SRCALPHA)
+            pygame.draw.rect(c2, (78, 28, 36, 220), c2.get_rect(), border_radius=8)
+            pygame.draw.rect(c2, (240, 110, 110, 200), c2.get_rect(), 2, border_radius=8)
+            c2.blit(self._font_xs.render(opt2, True, (255, 235, 235)), (12, 17))
+            self._hud_surface.blit(c2, (text_x + card_w + 18, y0 + 124))
 
     def _draw_bottom_banner(self, lines: list[str]) -> None:
         h = 26 + len(lines) * 30
