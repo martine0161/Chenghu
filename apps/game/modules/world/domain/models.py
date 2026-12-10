@@ -16,8 +16,24 @@ from .crowd import (
 from .geometry import Vec3
 
 BODY_DISTANCE = 0.8
-TIGER_WINDUP_SEC = 2.0
-TIGER_SPAWN_GAP = 11.0
+TIGER_WINDUP_SEC = 1.5
+# The exit gate needs this long to swing open, so there is always a real chase.
+GATE_OPENS_SEC = 8.0
+TIGER_SPAWN_GAP = 9.0
+# The chase: the tiger stays on the player's heels and can only catch them by
+# pouncing, which it announces by crouching.
+TIGER_CHASE_SPEED = 5.6
+TIGER_CATCHUP_SPEED = 13.0
+TIGER_CATCHUP_DISTANCE = 9.0
+FOLLOW_DISTANCE = 3.0
+POUNCE_RANGE = 8.0
+POUNCE_WARNING_SEC = 0.75
+POUNCE_COOLDOWN_SEC = 1.8
+POUNCE_STUMBLE_SEC = 0.7
+DODGE_DISTANCE = 1.3
+STAMINA_SPRINT_SEC = 3.0
+STAMINA_RECHARGE_SEC = 4.0
+STAMINA_RECOVERED = 0.35
 GATE_HALF_WIDTH = 3.5
 
 
@@ -103,18 +119,30 @@ class PlayerState:
     sprint_multiplier: float = 1.45
     bob_phase: float = 0.0
     fear_vision: bool = False
+    stamina: float = 1.0
+    exhausted: bool = False
 
 
 @dataclass
 class TigerEntity:
     stage: int = 1
     pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.0, -26.0))
-    speed: float = 4.6
+    speed: float = TIGER_CHASE_SPEED
     windup_sec: float = 0.0
+    pounce_warning_sec: float = 0.0
+    pounce_cooldown_sec: float = 0.0
+    stumble_sec: float = 0.0
+    chase_elapsed_sec: float = 0.0
+    # Where the leap is aimed: from the tiger to where the player stood.
+    pounce_aim: Vec3 | None = None
 
     @property
     def active(self) -> bool:
         return self.stage >= 3
+
+    @property
+    def gate_opens_in_sec(self) -> float:
+        return max(0.0, GATE_OPENS_SEC - self.chase_elapsed_sec)
 
 
 @dataclass
@@ -159,7 +187,11 @@ class WorldState:
     def move_player(
         self, forward: float, strafe: float, dt: float, *, sprint: bool = False
     ) -> None:
-        if dt <= 0 or (forward == 0 and strafe == 0):
+        moving = forward != 0 or strafe != 0
+        sprint = self._spend_stamina(dt, wants_sprint=sprint and moving)
+        if self.tiger.pounce_warning_sec > 0 and strafe != 0:
+            forward = 0.0  # a dodge is a full sidestep, even with forward held
+        if dt <= 0 or not moving:
             return
         yaw_rad = math.radians(self.player.yaw_deg)
         fx, fz = math.sin(yaw_rad), math.cos(yaw_rad)
@@ -191,6 +223,21 @@ class WorldState:
             self.player.bob_phase += dt * (11.5 if sprint else 8.0)
             bob_y = 1.7 + 0.055 * math.sin(self.player.bob_phase)
             self.player.pos = Vec3(self.player.pos.x, bob_y, self.player.pos.z)
+
+    def _spend_stamina(self, dt: float, *, wants_sprint: bool) -> bool:
+        """Only the chase tires the player; return whether they can sprint now."""
+        player = self.player
+        if not self.tiger.active:
+            player.stamina, player.exhausted = 1.0, False
+            return wants_sprint
+        if wants_sprint and not player.exhausted:
+            player.stamina = max(0.0, player.stamina - dt / STAMINA_SPRINT_SEC)
+            player.exhausted = player.stamina <= 0.0
+            return True
+        player.stamina = min(1.0, player.stamina + max(0.0, dt) / STAMINA_RECHARGE_SEC)
+        if player.stamina >= STAMINA_RECOVERED:
+            player.exhausted = False
+        return False
 
     def _slide_around_people(self, dx: float, dz: float, step: float) -> None:
         """Slide past the story characters, who stand their ground."""
@@ -248,34 +295,59 @@ class WorldState:
             self.tiger.pos = Vec3(0.0, 0.0, -14.0)
         elif stage >= 3:
             # Born behind the player, never on top of them, and it roars before charging.
-            self.tiger.pos = Vec3(0.0, 0.0, min(-24.0, self.player.pos.z - TIGER_SPAWN_GAP))
+            self.tiger.pos = Vec3(0.0, 0.0, self.player.pos.z - TIGER_SPAWN_GAP)
             self.tiger.windup_sec = TIGER_WINDUP_SEC
+            self.tiger.pounce_cooldown_sec = POUNCE_COOLDOWN_SEC * 0.5
+            self.tiger.pounce_warning_sec = 0.0
+            self.tiger.stumble_sec = 0.0
+            self.tiger.chase_elapsed_sec = 0.0
 
     def step_climax(self, dt: float) -> tuple[bool, bool]:
-        if not self.tiger.active or dt <= 0:
+        """Advance the chase and return (caught, escaped)."""
+        tiger = self.tiger
+        if not tiger.active or dt <= 0:
             return False, False
-        if self._reached_gate():
+        tiger.chase_elapsed_sec += dt
+        if tiger.gate_opens_in_sec <= 0 and self._reached_gate():
             return False, True
-        if self.tiger.windup_sec > 0:
-            self.tiger.windup_sec -= dt
+        if tiger.windup_sec > 0:
+            tiger.windup_sec -= dt
+            return False, False
+        if tiger.stumble_sec > 0:
+            tiger.stumble_sec -= dt
+            return False, False
+        if tiger.pounce_warning_sec > 0:
+            tiger.pounce_warning_sec -= dt
+            return (False, False) if tiger.pounce_warning_sec > 0 else (self._leap(), False)
+
+        dx = self.player.pos.x - tiger.pos.x
+        dz = self.player.pos.z - tiger.pos.z
+        dist = math.hypot(dx, dz)
+        tiger.pounce_cooldown_sec -= dt
+        if tiger.pounce_cooldown_sec <= 0 and dist <= POUNCE_RANGE:
+            # It crouches: this is the moment to jump aside.
+            tiger.pounce_warning_sec = POUNCE_WARNING_SEC
+            tiger.pounce_aim = Vec3(self.player.pos.x, 0.0, self.player.pos.z)
             return False, False
 
-        dx = self.player.pos.x - self.tiger.pos.x
-        dz = self.player.pos.z - self.tiger.pos.z
-        dist = math.hypot(dx, dz)
-        if dist <= 1.5:
-            return True, False
-
-        step = self.tiger.speed * dt
-        self.tiger.pos = Vec3(
-            self.tiger.pos.x + (dx / dist) * step,
-            0.0,
-            self.tiger.pos.z + (dz / dist) * step,
-        )
-
-        if self.player.pos.distance_xz(self.tiger.pos) <= 1.5:
-            return True, False
+        speed = TIGER_CATCHUP_SPEED if dist > TIGER_CATCHUP_DISTANCE else tiger.speed
+        step = min(speed * dt, max(0.0, dist - FOLLOW_DISTANCE))
+        if step > 0:
+            tiger.pos = Vec3(tiger.pos.x + dx / dist * step, 0.0, tiger.pos.z + dz / dist * step)
         return False, False
+
+    def _leap(self) -> bool:
+        """Land the pounce: it catches a player who did not step aside."""
+        tiger = self.tiger
+        aim = tiger.pounce_aim or self.player.pos
+        # "Aside" is relative to where the player looks, so A and D always work.
+        yaw = math.radians(self.player.yaw_deg)
+        rx, rz = -math.cos(yaw), math.sin(yaw)
+        sideways = abs((self.player.pos.x - aim.x) * rx + (self.player.pos.z - aim.z) * rz)
+        tiger.pos = Vec3(aim.x, 0.0, aim.z)
+        tiger.pounce_cooldown_sec = POUNCE_COOLDOWN_SEC
+        tiger.stumble_sec = POUNCE_STUMBLE_SEC
+        return sideways < DODGE_DISTANCE
 
     def _reached_gate(self) -> bool:
         """The whole mouth of the gate counts, not just its exact centre."""

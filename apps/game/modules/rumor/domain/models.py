@@ -146,6 +146,12 @@ class RumorState:
             events.extend(self._check_story_completion())
         return events
 
+    def make_mistake(self, reason: str) -> list[DomainEvent]:
+        """A wrong or missing answer feeds the rumor; the witness can still be convinced."""
+        if self.outcome != GameOutcome.IN_PROGRESS:
+            return []
+        return self._escalate_belief(reason)
+
     def _check_story_completion(self) -> list[DomainEvent]:
         if self.resolved_count < len(self.sectors):
             return []
@@ -174,9 +180,13 @@ class RumorState:
             return events
 
         if self.outcome == GameOutcome.CLIMAX_CHASE:
+            self.elapsed_sec = min(self.match_duration_sec, self.elapsed_sec + dt)
             self.climax_remaining_sec = max(0.0, self.climax_remaining_sec - dt)
             if self.climax_remaining_sec <= 0.0:
-                self.outcome = GameOutcome.DEFEAT_CAUGHT
+                out_of_time = self.remaining_sec <= 0.0
+                self.outcome = (
+                    GameOutcome.DEFEAT_TIMEOUT if out_of_time else GameOutcome.DEFEAT_CAUGHT
+                )
                 events.append(MatchEnded(outcome=self.outcome.value))
             return events
 
@@ -191,7 +201,10 @@ class RumorState:
     def mark_escaped_gate(self) -> list[DomainEvent]:
         if self.outcome != GameOutcome.CLIMAX_CHASE:
             return []
-        self.outcome = GameOutcome.VICTORY_BITTER
+        # Outrunning the tiger only counts if at least one lie was taken apart.
+        self.outcome = (
+            GameOutcome.VICTORY_BITTER if self.debunked_count else GameOutcome.DEFEAT_CAUGHT
+        )
         return [MatchEnded(outcome=self.outcome.value)]
 
     def _escalate_belief(self, reason: str) -> list[DomainEvent]:
@@ -201,6 +214,7 @@ class RumorState:
         events: list[DomainEvent] = [BeliefEscalated(voices=self.belief_voices, reason=reason)]
         if self.belief_voices >= self.max_voices:
             self.outcome = GameOutcome.CLIMAX_CHASE
-            self.climax_remaining_sec = self.climax_duration_sec
-            events.append(TigerMaterialized(climax_seconds=self.climax_duration_sec))
+            # The chase is part of the 5-minute match, never added on top of it.
+            self.climax_remaining_sec = min(self.climax_duration_sec, self.remaining_sec)
+            events.append(TigerMaterialized(climax_seconds=self.climax_remaining_sec))
         return events

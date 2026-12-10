@@ -1,0 +1,169 @@
+"""2D panels of the HUD: rules card, interrogation, chase and event flashes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pygame
+
+from .text import fit_text, wrap_text
+from .views import DialogueView, HudView
+
+GOLD = (255, 210, 110)
+WHITE = (243, 240, 232)
+MUTED = (188, 193, 212)
+GREEN = (110, 245, 180)
+RED = (255, 105, 95)
+
+RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
+    (
+        "LA HISTORIA",
+        ("En el mercado corre un rumor: «hay un tigre». Nadie lo ha visto.",),
+        GOLD,
+    ),
+    (
+        "TU MISIÓN",
+        (
+            "Desmiente a 3 testigos antes de 5 minutos. Con cada uno:",
+            "1. Busca la prueba (con F brilla) y examínala con E.",
+            "2. Habla con el testigo y responde sus 2 preguntas (teclas 1, 2, 3).",
+        ),
+        GOLD,
+    ),
+    ("GANAS", ("si desmientes a los 3, o si escapas después de desmentir al menos a 1.",), GREEN),
+    (
+        "PIERDES",
+        (
+            "si se acaba el tiempo, o si el rumor crece tanto que te alcanza.",
+            "El rumor crece cuando te equivocas, callas o tardas demasiado.",
+        ),
+        RED,
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Fonts:
+    xs: pygame.font.Font
+    sm: pygame.font.Font
+    md: pygame.font.Font
+    lg: pygame.font.Font
+
+
+def _box(
+    target: pygame.Surface,
+    rect: pygame.Rect,
+    fill: tuple[int, int, int, int],
+    border: tuple[int, int, int] | None = None,
+    width: int = 2,
+) -> None:
+    panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+    pygame.draw.rect(panel, fill, panel.get_rect(), border_radius=12)
+    if border is not None:
+        pygame.draw.rect(panel, (*border, 215), panel.get_rect(), width, border_radius=12)
+    target.blit(panel, rect.topleft)
+
+
+def _centered(target: pygame.Surface, surface: pygame.Surface, y: int) -> None:
+    target.blit(surface, ((target.get_width() - surface.get_width()) // 2, y))
+
+
+def draw_rules_card(target: pygame.Surface, fonts: Fonts, top: int) -> int:
+    """Draw story, mission and win/lose rules. Return the y below the card."""
+    width = min(860, target.get_width() - 60)
+    height = 24 + sum(len(lines) * 27 + 10 for _, lines, _ in RULES)
+    x = (target.get_width() - width) // 2
+    _box(target, pygame.Rect(x, top, width, height), (12, 14, 24, 228), (220, 175, 90))
+    y = top + 14
+    for heading, lines, color in RULES:
+        target.blit(fonts.sm.render(heading, True, color), (x + 24, y + 1))
+        for line in lines:
+            target.blit(fit_text(fonts.sm, line, WHITE, width - 190), (x + 160, y + 1))
+            y += 27
+        y += 10
+    return top + height
+
+
+def draw_interrogation(
+    target: pygame.Surface,
+    fonts: Fonts,
+    dialogue: DialogueView,
+    portrait: pygame.Surface | None,
+    accent: tuple[int, int, int],
+) -> None:
+    width = target.get_width() - 100
+    height = 322
+    x, y = 50, target.get_height() - height - 18
+    _box(target, pygame.Rect(x, y, width, height), (10, 12, 22, 236), accent)
+    text_x = x + 22
+    if portrait is not None:
+        target.blit(portrait, (x + 18, y + 18))
+        pygame.draw.rect(target, accent, (x + 18, y + 18, 170, 170), 2, border_radius=8)
+        text_x = x + 208
+    room = x + width - text_x - 22
+
+    header = f"{dialogue.speaker.upper()}   ·   Pregunta {dialogue.step + 1} de 2: {dialogue.step_label}"
+    target.blit(fit_text(fonts.sm, header, accent, room), (text_x, y + 16))
+    line_y = y + 46
+    # After a wrong answer the witness reacts; that reaction replaces the old line.
+    spoken, color = (
+        (dialogue.reaction, RED) if dialogue.reaction else (dialogue.witness_line, WHITE)
+    )
+    for part in wrap_text(fonts.md, f"«{spoken}»", room)[:2]:
+        target.blit(fonts.md.render(part, True, color), (text_x, line_y))
+        line_y += 28
+
+    option_y = y + 112
+    for number, option in enumerate(dialogue.options, start=1):
+        rect = pygame.Rect(text_x, option_y, room, 46)
+        # Every answer looks the same on purpose.
+        _box(target, rect, (38, 36, 58, 232), (228, 196, 128))
+        label = fit_text(fonts.sm, f"[{number}]  {option}", WHITE, room - 30)
+        target.blit(label, (rect.x + 16, rect.y + (46 - label.get_height()) // 2))
+        option_y += 54
+
+    bar = pygame.Rect(text_x, y + height - 28, room, 10)
+    pygame.draw.rect(target, (60, 62, 82), bar, border_radius=5)
+    fill = bar.copy()
+    fill.width = max(1, int(bar.width * dialogue.time_left))
+    pygame.draw.rect(target, GOLD if dialogue.time_left > 0.33 else RED, fill, border_radius=5)
+
+
+def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
+    width, height = target.get_size()
+    _centered(target, fit_text(fonts.lg, "¡CORRE AL PORTÓN VERDE!", RED, width - 60), 94)
+    gate = (
+        f"El portón se abre en {hud.gate_opens_in:.0f} s: ¡aguanta!"
+        if hud.gate_opens_in > 0.5
+        else f"¡EL PORTÓN ESTÁ ABIERTO! Te quedan {hud.chase_time_left:.0f} s"
+    )
+    _centered(target, fonts.md.render(gate, True, GREEN), 142)
+
+    _box(target, pygame.Rect(width // 2 - 280, height - 118, 560, 94), (10, 12, 22, 220), RED)
+    keys = "Shift: correr   ·   A / D: esquivar el zarpazo"
+    _centered(target, fonts.sm.render(keys, True, WHITE), height - 106)
+    bar = pygame.Rect(width // 2 - 240, height - 70, 480, 16)
+    pygame.draw.rect(target, (60, 62, 82), bar, border_radius=8)
+    fill = bar.copy()
+    fill.width = max(1, int(bar.width * hud.stamina))
+    pygame.draw.rect(target, RED if hud.exhausted else GREEN, fill, border_radius=8)
+    label = "SIN ALIENTO" if hud.exhausted else "ENERGÍA"
+    _centered(target, fonts.xs.render(label, True, MUTED), height - 50)
+
+    if hud.pouncing:
+        pygame.draw.rect(target, (*RED, 235), target.get_rect(), 16)
+        _box(target, pygame.Rect(width // 2 - 240, height // 2 - 38, 480, 76), (120, 12, 12, 235), GOLD, 3)
+        _centered(target, fonts.lg.render("« A    ¡ESQUIVA!    D »", True, WHITE), height // 2 - 23)
+
+
+def draw_flash(target: pygame.Surface, fonts: Fonts, kind: str, strength: float) -> None:
+    """A short full-screen reaction. A mistake only tints the screen: no warning text."""
+    color = {"calm": (40, 190, 130), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
+    veil = pygame.Surface(target.get_size(), pygame.SRCALPHA)
+    veil.fill((*color, int((60 if kind == "calm" else 130) * strength)))
+    target.blit(veil, (0, 0))
+    text = {"calm": "¡RUMOR CALMADO!", "tiger": "¡EL TIGRE ES REAL!"}.get(kind)
+    if text:
+        title = fonts.lg.render(text, True, WHITE)
+        title.set_alpha(int(255 * min(1.0, strength * 2)))
+        _centered(target, title, target.get_height() // 2 - 110)

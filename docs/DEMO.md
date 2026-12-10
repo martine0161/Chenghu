@@ -16,12 +16,12 @@ Spoken lines are in Spanish, ready to read aloud.
 | 0:00 | Title screen | "«Tres personas hacen un tigre» es un proverbio chino: una mentira repetida tres veces se vuelve verdad." |
 | 0:30 | `Space`, look at the friend, `E` | "Despiertas en un mercado nocturno donde corre el rumor de un tigre." |
 | 1:00 | `F` near the first stall, examine the clue with `E` | "La Vista del Miedo muestra las auras y ayuda a encontrar la prueba real." |
-| 1:40 | Confront the witness, choose the correct answer | "Con evidencia, el rumor se desarma." |
+| 1:40 | Question the witness: answer both questions correctly (`1`/`2`/`3`) | "Con evidencia, el rumor se desarma." |
 | 2:10 | `Esc` to resume if paused, then `F1` | "Ahora la parte gráfica: cada técnica se puede apagar en vivo." |
 | 2:20 | Toggle `F6`, `F4`, `F2`, `F5` one at a time, looking at the ground and lanterns | See the table below. |
-| 3:40 | Answer the next two witnesses wrong | "Si alimentas el rumor, el miedo le da cuerpo." |
-| 4:10 | Run to the green gate with `Shift` | "El tigre es real porque tres voces lo crearon." |
-| 4:30 | Ending screen (bitter victory) | "Evitaste la tragedia, pero una mentira ya echó raíz en el mercado." |
+| 3:40 | Examine the next clue, then give two wrong answers | "Si alimentas el rumor, el miedo le da cuerpo." |
+| 4:10 | Sprint with `Shift`, dodge with `A`/`D` when the screen says «¡ESQUIVA!», reach the gate | "El tigre es real porque tres voces lo crearon." |
+| 4:30 | Ending screen (bitter victory if you escape, defeat if caught) | Read aloud the «porque…» lines: the game explains the result. |
 
 ## What to say for each technique
 
@@ -37,6 +37,6 @@ Spoken lines are in Spanish, ready to read aloud.
 
 ## If something goes wrong
 
-- `Esc` then `R` restarts the match.
-- A witness opened without the clue can be left with `E`.
+- Getting caught is fine for the demo: the ending screen explains why. `Esc` then `R` restarts.
+- Practise the chase a couple of times beforehand; the first dodge is the hard one.
 - Have the screenshots in `docs/screenshots/` ready as a backup.

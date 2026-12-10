@@ -51,7 +51,7 @@ def synthesize_cue_pcm(cue_id: str, sample_rate: int = SAMPLE_RATE) -> np.ndarra
         growl = np.sin(2.0 * np.pi * np.linspace(110.0, 52.0, t.size) * t)
         noise = rng.uniform(-0.35, 0.35, t.size)
         wave = np.clip(0.75 * growl + noise, -1.0, 1.0) * np.exp(-2.4 * t)
-    elif cue_id == "tiger_shadow" or cue_id == "ending_victory_bitter":
+    elif cue_id in ("tiger_shadow", "rumor_grows", "ending_victory_bitter"):
         t = np.linspace(0.0, 0.40, int(sample_rate * 0.40), False)
         wave = (
             0.55 * np.sin(2.0 * np.pi * 130.8 * t) + 0.45 * np.sin(2.0 * np.pi * 185.0 * t)
@@ -112,8 +112,16 @@ class PygameAudioAdapter(AudioPort):
         self._voice_cues: set[str] = set()
         self._current_voices = 1
         try:
-            if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=1, buffer=512)
+            current = pygame.mixer.get_init()
+            if current and current[0] != SAMPLE_RATE:
+                # pygame.init() opens the mixer at 44.1 kHz, which would play the
+                # synthesized sounds twice as fast and an octave higher.
+                pygame.mixer.quit()
+                current = None
+            if not current:
+                pygame.mixer.init(
+                    frequency=SAMPLE_RATE, size=-16, channels=1, buffer=512, allowedchanges=0
+                )
             # The two loops and the voice own a channel each, so effects never cut them.
             pygame.mixer.set_reserved(3)
             self._ambience = self._pcm_to_sound(synthesize_market_loop())
@@ -130,8 +138,13 @@ class PygameAudioAdapter(AudioPort):
         try:
             sound = self._cue_cache.get(cue_id) or self._load_cue(cue_id)
             if cue_id in self._voice_cues:
-                # One voice at a time: a new line replaces the previous one.
-                pygame.mixer.Channel(VOICE_CHANNEL).play(sound)
+                # One voice at a time. The ending waits for the last line to finish;
+                # any other line replaces the previous one.
+                channel = pygame.mixer.Channel(VOICE_CHANNEL)
+                if cue_id.startswith("ending_") and channel.get_busy():
+                    channel.queue(sound)
+                else:
+                    channel.play(sound)
             else:
                 sound.play()
         except pygame.error:

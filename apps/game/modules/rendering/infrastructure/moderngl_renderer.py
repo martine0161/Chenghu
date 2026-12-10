@@ -17,6 +17,7 @@ from .bloom import BloomChain
 from .clue_props import build_clue_props
 from .effects import GraphicsSettings, ending_fade
 from .glb_loader import load_glb_parts
+from .hud_panels import Fonts, draw_chase, draw_flash, draw_interrogation, draw_rules_card
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
     MAX_BLOBS,
@@ -26,8 +27,8 @@ from .shaders import (
     SHADOW_VERT,
 )
 from .sky import SKY_FRAG, SKY_VERT
-from .text import fit_text
-from .views import TownspersonView
+from .text import fit_text, wrap_text
+from .views import HudView, TownspersonView
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
 GLB_DIR = ASSETS_DIR / "models" / "glb"
@@ -432,10 +433,10 @@ class ModernGLStoryRenderer:
         self._title_art = self._load_ui_image(IMG_DIR / "title_bg.png", (width, height))
         self._portraits: dict[str, pygame.Surface | None] = {
             "friend": self._load_ui_image(PORTRAIT_DIR / "portrait_friend.png", (170, 170)),
-            "prejudice": self._load_ui_image(PORTRAIT_DIR / "portrait_prejudice.png", (170, 170)),
-            "gossip": self._load_ui_image(PORTRAIT_DIR / "portrait_gossip.png", (170, 170)),
+            "prejudice": self._load_ui_image(PORTRAIT_DIR / "witness_prejudice.png", (170, 170)),
+            "gossip": self._load_ui_image(PORTRAIT_DIR / "witness_gossip.png", (170, 170)),
             "condemnation": self._load_ui_image(
-                PORTRAIT_DIR / "portrait_condemnation.png", (170, 170)
+                PORTRAIT_DIR / "witness_condemnation.png", (170, 170)
             ),
         }
 
@@ -663,7 +664,9 @@ class ModernGLStoryRenderer:
         has_nearby_target: bool = False,
         townsfolk: Sequence[TownspersonView] = (),
         paused: bool = False,
+        hud: HudView | None = None,
     ) -> None:
+        self._hud = hud or HudView()
         self._paused = paused
         self._sync_cursor(started and not paused, outcome)
         ticks_s = pygame.time.get_ticks() * 0.001
@@ -853,19 +856,22 @@ class ModernGLStoryRenderer:
                     self._draw_mesh_parts(self._mesh_lantern, lm, emissive=0.25)
                 self._draw_box(lantern[0], 4.25, lantern[2], 0.35, 0.45, 0.35, (*lcol, 1.0), emissive=lantern_emissive)
 
-                if st == "pending":
+                for obj_pos, is_real in ((clue, True), (decoy, False)):
+                    self._draw_clue_prop(
+                        sector_id,
+                        obj_pos,
+                        is_real=is_real,
+                        fear_vision=fear_vision and st == "pending",
+                        ticks_s=ticks_s,
+                    )
+                if st == "pending" and is_active and outcome == "in_progress":
                     for obj_pos, is_real in ((clue, True), (decoy, False)):
-                        self._draw_clue_prop(
-                            sector_id, obj_pos, is_real=is_real, fear_vision=fear_vision, ticks_s=ticks_s
-                        )
-                    if is_active and outcome == "in_progress":
-                        for obj_pos, is_real in ((clue, True), (decoy, False)):
-                            if fear_vision or math.hypot(obj_pos[0] - player_pos[0], obj_pos[2] - player_pos[2]) < 7.0:
-                                pt = self._project_to_screen(proj, view, (obj_pos[0], 1.45, obj_pos[2]))
-                                if pt is not None:
-                                    lbl = "[E] PISTA BRILLANTE" if (fear_vision and is_real) else "[E] EXAMINAR"
-                                    col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
-                                    screen_markers.append((pt[0], pt[1], lbl, col))
+                        if fear_vision or math.hypot(obj_pos[0] - player_pos[0], obj_pos[2] - player_pos[2]) < 7.0:
+                            pt = self._project_to_screen(proj, view, (obj_pos[0], 1.45, obj_pos[2]))
+                            if pt is not None:
+                                lbl = "[E] PISTA BRILLANTE" if (fear_vision and is_real) else "[E] EXAMINAR"
+                                col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
+                                screen_markers.append((pt[0], pt[1], lbl, col))
 
                 w_mesh = self._mesh_judge if idx in (0, 2) else self._mesh_villager
                 w_tints = [
@@ -887,10 +893,11 @@ class ModernGLStoryRenderer:
                     gesture=self._witness_gesture(st, is_active, witness, player_pos, ticks_s),
                     tremble=0.035 if st == "panicked" else 0.0,
                 )
-                if is_active and outcome == "in_progress":
+                near = math.hypot(witness[0] - player_pos[0], witness[2] - player_pos[2]) < 11.0
+                if is_active and near and outcome == "in_progress":
                     pt = self._project_to_screen(proj, view, (witness[0], 2.4, witness[2]))
                     if pt is not None:
-                        w_lbl = "[!] CONFRONTAR [E]" if st == "clue_found" else "[!] TESTIGO [E]"
+                        w_lbl = "[E] INTERROGAR" if st == "clue_found" else "TESTIGO"
                         w_col = (90, 245, 180) if st == "clue_found" else (255, 210, 90)
                         screen_markers.append((pt[0], pt[1], w_lbl, w_col))
 
@@ -1232,6 +1239,8 @@ class ModernGLStoryRenderer:
         leap = abs(math.sin(ticks_s * 7.0)) * 0.28 if galloping else 0.0
         tm = glm.translate(glm.mat4(1.0), glm.vec3(tx, leap, tz))
         tm = glm.rotate(tm, yaw, glm.vec3(0, 1, 0))
+        if galloping and self._hud.pouncing:
+            tm = glm.scale(tm, glm.vec3(1.12, 0.68, 1.12))
         if galloping:
             # Rock the body along its spine so every bound has weight.
             tm = glm.rotate(tm, math.sin(ticks_s * 14.0) * 0.11, glm.vec3(1, 0, 0))
@@ -1306,7 +1315,7 @@ class ModernGLStoryRenderer:
         if not started:
             self._draw_title_screen(cx, cy)
         else:
-            if active_dialogue_sector is None:
+            if active_dialogue_sector is None and not self._paused:
                 for mx, my, mlbl, mcol in screen_markers:
                     ms = self._font_xs.render(mlbl, True, mcol)
                     pad_w, pad_h = ms.get_width() + 16, ms.get_height() + 8
@@ -1329,21 +1338,30 @@ class ModernGLStoryRenderer:
                 )
                 self._hud_surface.blit(self._font_xs.render(dbg, True, (90, 245, 140)), (22, 62))
 
-            if outcome == "climax_chase":
-                warn = f"¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE! ({climax_remaining_sec:0.1f}s)"
-                w_surf = fit_text(self._font_lg, warn, (255, 75, 75), self.width - 80)
-                self._hud_surface.blit(w_surf, ((self.width - w_surf.get_width()) // 2, 86))
-
             # Reactive crosshair
             ring_col = (90, 245, 220, 230) if has_nearby_target else (255, 255, 255, 175)
             pygame.draw.circle(self._hud_surface, ring_col, (cx, cy), 6 if has_nearby_target else 3, 2)
 
-            if active_dialogue_sector is not None and prompt_lines:
-                self._draw_interrogation_panel(active_dialogue_sector, prompt_lines)
+            panel = self._hud
+            if self._paused:
+                pass  # the paused clock must not be a chance to study the answers
+            elif outcome == "climax_chase":
+                draw_chase(self._hud_surface, self._fonts(), panel)
+            elif panel.dialogue is not None and active_dialogue_sector is not None:
+                aura = AURA_RGB.get(active_dialogue_sector, (1.0, 0.75, 0.3))
+                draw_interrogation(
+                    self._hud_surface,
+                    self._fonts(),
+                    panel.dialogue,
+                    self._portraits.get(active_dialogue_sector),
+                    (int(aura[0] * 255), int(aura[1] * 255), int(aura[2] * 255)),
+                )
             elif outcome == "awakening" and prompt_lines:
                 self._draw_dialogue_card("friend", prompt_lines, (70, 215, 235))
-            elif prompt_lines:
-                self._draw_bottom_banner(prompt_lines)
+            elif any(prompt_lines):
+                self._draw_bottom_banner([line for line in prompt_lines if line])
+            if panel.flash_kind is not None:
+                draw_flash(self._hud_surface, self._fonts(), panel.flash_kind, panel.flash_strength)
 
             if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
                 now = pygame.time.get_ticks() * 0.001
@@ -1379,20 +1397,24 @@ class ModernGLStoryRenderer:
             box.blit(fit_text(self._font_xs, text, color, 362), (14, 36 + row * 24))
         self._hud_surface.blit(box, (self.width - 406, 96))
 
+    def _fonts(self) -> Fonts:
+        return Fonts(xs=self._font_xs, sm=self._font_sm, md=self._font_md, lg=self._font_lg)
+
     def _draw_pause_screen(self, cy: int) -> None:
         shade = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-        shade.fill((8, 9, 16, 190))
+        shade.fill((8, 9, 16, 228))
         self._hud_surface.blit(shade, (0, 0))
+        title = self._font_lg.render("PAUSA", True, (255, 210, 110))
+        self._hud_surface.blit(title, ((self.width - title.get_width()) // 2, 46))
+        bottom = draw_rules_card(self._hud_surface, self._fonts(), 104)
         rows = (
-            (self._font_lg, "PAUSA", (255, 210, 110), -110),
-            (self._font_md, "[ESC] Continuar    [R] Reiniciar    [Q] Salir", (240, 240, 245), -30),
-            (self._font_sm, "WASD mover · Shift correr · Mouse mirar", (190, 195, 215), 40),
-            (self._font_sm, "F Vista del Miedo · E examinar y hablar · 1 / 2 responder", (190, 195, 215), 72),
-            (self._font_sm, "F1 a F9: activar y desactivar técnicas gráficas", (228, 196, 128), 104),
+            (self._font_md, "[ESC] Continuar    [R] Reiniciar    [Q] Salir", (240, 240, 245), 22),
+            (self._font_sm, "WASD mover · Shift correr · Mouse mirar · F Vista del Miedo", (190, 195, 215), 66),
+            (self._font_sm, "F1 a F9: activar y desactivar técnicas gráficas", (228, 196, 128), 98),
         )
         for font, text, color, offset in rows:
             surface = font.render(text, True, color)
-            self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, cy + offset))
+            self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, bottom + offset))
 
     def _draw_title_screen(self, cx: int, cy: int) -> None:
         if self._title_art is not None:
@@ -1407,41 +1429,40 @@ class ModernGLStoryRenderer:
         sub = self._font_pinyin.render(
             "Tres personas hacen un tigre · Sān rén chéng hǔ", True, (225, 215, 195)
         )
-        self._hud_surface.blit(title, ((self.width - title.get_width()) // 2, cy - 200))
-        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy - 145))
+        self._hud_surface.blit(title, ((self.width - title.get_width()) // 2, 42))
+        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, 94))
+        bottom = draw_rules_card(self._hud_surface, self._fonts(), 140)
 
-        panel = pygame.Surface((780, 240), pygame.SRCALPHA)
-        pygame.draw.rect(panel, (12, 14, 24, 210), panel.get_rect(), border_radius=14)
-        pygame.draw.rect(panel, (220, 175, 90, 140), panel.get_rect(), 2, border_radius=14)
-        self._hud_surface.blit(panel, (cx - 390, cy - 85))
-
-        lines = [
-            "Despiertas mareado frente al mercado nocturno tras soñar con un tigre.",
-            "Un rumor sin pruebas ya comenzó (1/3 voces). Tienes 5 minutos y 3 escenas.",
-            "• Activa Vista del Miedo [F] para distinguir la prueba real y ver auras.",
-            "• Inspecciona la prueba [E] antes de confrontar a cada testigo [E].",
-            "Controles: WASD Mover | Shift Correr | Mouse Mirar | F Vista Miedo | E Usar",
-        ]
-        for idx, line in enumerate(lines):
-            s = self._font_sm.render(line, True, (235, 235, 245))
-            self._hud_surface.blit(s, (cx - 360, cy - 60 + idx * 38))
-
+        keys = self._font_sm.render(
+            "WASD mover · Mouse mirar · Shift correr · F Vista del Miedo · E usar", True, (190, 195, 215)
+        )
+        self._hud_surface.blit(keys, ((self.width - keys.get_width()) // 2, bottom + 18))
         cta = self._font_md.render("[ Pulsa ESPACIO para despertar ]", True, (90, 245, 185))
-        self._hud_surface.blit(cta, ((self.width - cta.get_width()) // 2, cy + 195))
+        self._hud_surface.blit(cta, ((self.width - cta.get_width()) // 2, bottom + 54))
 
     def _draw_top_bar(
         self, voices: int, rem: float, debunked: int, total: int, fear: bool
     ) -> None:
         bar = pygame.Surface((self.width, 52), pygame.SRCALPHA)
-        bar.fill((10, 11, 20, 190))
+        bar.fill((10, 11, 20, 205))
         pygame.draw.line(bar, (220, 175, 90, 90), (0, 51), (self.width, 51), 1)
         self._hud_surface.blit(bar, (0, 0))
-        mins, secs = divmod(int(rem), 60)
-        stages = {1: "1/3 Ojos", 2: "2/3 Sombra", 3: "3/3 BESTIA"}
-        v_tag = "  ·  VISTA DEL MIEDO" if fear else ""
-        txt = f"{mins:02d}:{secs:02d}   |   TIGRE: {stages.get(voices, '3/3')}   |   VERDAD: {debunked}/{total}{v_tag}"
-        self._hud_surface.blit(self._font_sm.render(txt, True, (245, 240, 230)), (24, 15))
-        ctrl = "WASD + Shift | F Vista Miedo | E Interactuar | ESC Pausa"
+        mins, secs = divmod(math.ceil(rem), 60)
+        x = 24
+        for text, color in (
+            (f"TIEMPO {mins:02d}:{secs:02d}", (255, 120, 105) if rem <= 60 else (245, 240, 230)),
+            (f"TESTIGOS DESMENTIDOS {debunked}/{total}", (140, 245, 190)),
+            ("RUMOR", (255, 175, 120)),
+        ):
+            surface = self._font_sm.render(text, True, color)
+            self._hud_surface.blit(surface, (x, 15))
+            x += surface.get_width() + 34
+        x -= 24
+        for slot in range(3):
+            filled = slot < voices
+            color = (255, 105, 80) if filled else (110, 112, 130)
+            pygame.draw.rect(self._hud_surface, color, (x + slot * 30, 19, 24, 14), 0 if filled else 2, 4)
+        ctrl = "VISTA DEL MIEDO activa" if fear else "F Vista del Miedo · ESC Reglas"
         cs = self._font_xs.render(ctrl, True, (175, 180, 200))
         self._hud_surface.blit(cs, (self.width - cs.get_width() - 22, 17))
 
@@ -1466,7 +1487,7 @@ class ModernGLStoryRenderer:
         target_label: str | None = None
         target_pos: tuple[float, float, float] | None = None
         if outcome == "awakening":
-            target_label, target_pos = "AMIGO", friend_pos
+            target_label, target_pos = "Habla con tu amigo", friend_pos
         elif outcome == "climax_chase":
             target_label, target_pos = "PORTÓN VERDE", gate_pos
         elif outcome == "in_progress":
@@ -1474,10 +1495,10 @@ class ModernGLStoryRenderer:
                 st = sector_states.get(sid, "pending")
                 es_name = SECTOR_LABELS_ES.get(sid, sid.upper())
                 if st == "pending":
-                    target_label, target_pos = f"{es_name} (Busca la prueba)", clue
+                    target_label, target_pos = f"Paso 1 de 2: busca la prueba en {es_name}", clue
                     break
                 if st == "clue_found":
-                    target_label, target_pos = f"{es_name} (Habla con testigo)", witness
+                    target_label, target_pos = f"Paso 2 de 2: interroga al testigo de {es_name}", witness
                     break
         if target_label is None or target_pos is None:
             return
@@ -1487,23 +1508,16 @@ class ModernGLStoryRenderer:
         rel = (desired - yaw_deg + 180.0) % 360.0 - 180.0
         arrow = "↑" if abs(rel) <= 35 else ("↓" if abs(rel) >= 145 else ("←" if rel > 0 else "→"))
         col = (90, 245, 175) if outcome == "climax_chase" else (250, 215, 120)
-        s = self._font_sm.render(f"{arrow}  {target_label} ({dist:.1f}m)", True, col)
-        self._hud_surface.blit(s, ((self.width - s.get_width()) // 2, 58))
-
-    def _draw_interrogation_panel(self, sector_id: str, lines: list[str]) -> None:
-        aura_c = AURA_RGB.get(sector_id, (1.0, 0.75, 0.3))
-        border = (int(aura_c[0] * 255), int(aura_c[1] * 255), int(aura_c[2] * 255))
-        self._draw_dialogue_card(sector_id, lines, border)
+        s = self._font_sm.render(f"{arrow}  {target_label} ({dist:.0f} m)", True, col)
+        x = (self.width - s.get_width()) // 2
+        pill = pygame.Surface((s.get_width() + 28, s.get_height() + 8), pygame.SRCALPHA)
+        pygame.draw.rect(pill, (10, 12, 22, 215), pill.get_rect(), border_radius=10)
+        self._hud_surface.blit(pill, (x - 14, 56))
+        self._hud_surface.blit(s, (x, 60))
 
     def _draw_dialogue_card(
         self, portrait_key: str, lines: list[str], border_rgb: tuple[int, int, int]
     ) -> None:
-        key = "|".join(lines)
-        if key != self._last_dialogue_key:
-            self._last_dialogue_key = key
-            self._dialogue_reveal = 0.0
-        self._dialogue_reveal = min(1.0, self._dialogue_reveal + 0.045)
-
         w, h = self.width - 120, 210
         x0, y0 = 60, self.height - h - 24
         card = pygame.Surface((w, h), pygame.SRCALPHA)
@@ -1520,45 +1534,26 @@ class ModernGLStoryRenderer:
             )
             text_x = x0 + 210
 
-        header = fit_text(self._font_sm, lines[0], border_rgb, x0 + w - text_x - 24)
-        self._hud_surface.blit(header, (text_x, y0 + 20))
-        if len(lines) > 1:
-            body = lines[1]
-            shown = body[: max(1, int(len(body) * self._dialogue_reveal))]
-            if len(shown) > 84:
-                split_at = shown.rfind(" ", 0, 84)
-                if split_at <= 0:
-                    split_at = 84
-                l1, l2 = shown[:split_at], shown[split_at:].lstrip()
-                self._hud_surface.blit(self._font_xs.render(l1, True, (245, 240, 230)), (text_x, y0 + 54))
-                self._hud_surface.blit(self._font_xs.render(l2, True, (215, 215, 225)), (text_x, y0 + 78))
-            else:
-                self._hud_surface.blit(self._font_xs.render(shown, True, (245, 240, 230)), (text_x, y0 + 58))
-        if len(lines) > 2:
-            # Two sleek deduction decision cards with actual story arguments
-            opt1 = lines[2]
-            opt2 = lines[3] if len(lines) > 3 else "[2] Ignorar el rumor"
-            card_w = max(80, min(460, (w - (text_x - x0) - 44) // 2))
-            # Both answers look alike on purpose: the colour must not give it away.
-            for column, text in enumerate((opt1, opt2)):
-                choice = pygame.Surface((card_w, 54), pygame.SRCALPHA)
-                pygame.draw.rect(choice, (38, 36, 58, 225), choice.get_rect(), border_radius=8)
-                pygame.draw.rect(choice, (228, 196, 128, 210), choice.get_rect(), 2, border_radius=8)
-                choice.blit(fit_text(self._font_xs, text, (250, 244, 232), card_w - 24), (12, 17))
-                self._hud_surface.blit(choice, (text_x + column * (card_w + 18), y0 + 124))
-        if len(lines) > 4:
-            hint = self._font_xs.render(lines[4], True, (170, 225, 235))
-            self._hud_surface.blit(hint, (text_x, y0 + 183))
+        room = x0 + w - text_x - 24
+        y = y0 + 24
+        for index, line in enumerate(lines):
+            color = border_rgb if index == 0 else (245, 240, 230)
+            for part in wrap_text(self._font_sm, line, room):
+                self._hud_surface.blit(self._font_sm.render(part, True, color), (text_x, y))
+                y += 28
+            y += 10
 
     def _draw_bottom_banner(self, lines: list[str]) -> None:
-        h = 26 + len(lines) * 30
+        room = self.width - 210
+        wrapped = [part for line in lines for part in wrap_text(self._font_sm, line, room)]
+        h = 26 + len(wrapped) * 30
         box = pygame.Surface((self.width - 160, h), pygame.SRCALPHA)
-        pygame.draw.rect(box, (10, 12, 22, 205), box.get_rect(), border_radius=10)
+        pygame.draw.rect(box, (10, 12, 22, 215), box.get_rect(), border_radius=10)
         pygame.draw.rect(box, (220, 175, 90, 110), box.get_rect(), 1, border_radius=10)
         y0 = self.height - h - 24
         self._hud_surface.blit(box, (80, y0))
-        for idx, line in enumerate(lines):
-            s = fit_text(self._font_sm, line, (245, 236, 210), self.width - 210)
+        for idx, line in enumerate(wrapped):
+            s = self._font_sm.render(line, True, (245, 236, 210))
             self._hud_surface.blit(s, (104, y0 + 14 + idx * 30))
 
     def _draw_ending_screen(self, cx: int, cy: int, outcome: str, opacity: float) -> None:
@@ -1593,20 +1588,25 @@ class ModernGLStoryRenderer:
         room = self.width - 80
         ts = fit_text(self._font_lg, title, color, room)
         ls = fit_text(self._font_md, lesson, (240, 240, 245), room)
+        why = [
+            part for line in self._hud.ending_lines for part in wrap_text(self._font_sm, line, room)
+        ]
         elapsed = int(max(0.0, 300.0 - self._remaining_sec))
         score = (
             f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
             f"Voces del rumor: {self._voices}/3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
         )
-        ss = fit_text(self._font_sm, score, (228, 196, 128), room)
-        for surface in (ss, ts, ls):
+        rows = [(ts, cy - 170), (ls, cy - 105)]
+        y = cy - 40
+        for index, line in enumerate(why):
+            rows.append((self._font_sm.render(line, True, color if index == 0 else (240, 240, 245)), y))
+            y += 30
+        rows.append((fit_text(self._font_sm, score, (228, 196, 128), room), y + 22))
+        again = "Pulsa [R] para jugar otra vez  |  [Q] para Salir"
+        rows.append((self._font_sm.render(again, True, (185, 190, 210)), y + 66))
+        for surface, row_y in rows:
             surface.set_alpha(int(255 * opacity))
-        self._hud_surface.blit(ss, ((self.width - ss.get_width()) // 2, cy + 48))
-        sub = self._font_sm.render("Pulsa [R] para jugar otra vez  |  [Q] para Salir", True, (185, 190, 210))
-        sub.set_alpha(int(255 * opacity))
-        self._hud_surface.blit(ts, ((self.width - ts.get_width()) // 2, cy - 65))
-        self._hud_surface.blit(ls, ((self.width - ls.get_width()) // 2, cy))
-        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 100))
+            self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, row_y))
 
     def close(self) -> None:
         pygame.quit()

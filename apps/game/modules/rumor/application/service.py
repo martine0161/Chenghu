@@ -69,6 +69,10 @@ class RumorService:
         for event in self._state.confront_witness(sector_id, present_evidence):
             self._event_bus.publish(event)
 
+    def make_mistake(self, reason: str) -> None:
+        for event in self._state.make_mistake(reason):
+            self._event_bus.publish(event)
+
     def mark_caught_by_tiger(self) -> None:
         for event in self._state.mark_caught_by_tiger():
             self._event_bus.publish(event)
