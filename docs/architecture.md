@@ -43,7 +43,8 @@ sector debunked, tiger materialized, match ended).
 
 ## Frame Pipeline
 
-1. Shadow map: the scene's depth seen from the moon.
+1. Shadow map: the scene's depth seen from the moon, the same direction the sky
+   draws it in.
 2. Reflection: the world mirrored under the floor, into a half-resolution buffer.
 3. Main pass: sky and scene into a 16-bit HDR framebuffer with 4x MSAA.
 4. Bloom: bright areas blurred over a five-level chain.

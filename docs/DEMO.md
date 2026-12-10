@@ -6,7 +6,7 @@ Spoken lines are in Spanish, ready to read aloud.
 
 1. Run `uv run python apps/game/main.py` early: loading takes a few seconds.
 2. Leave the game on the title screen. `Esc` pauses once the match starts.
-3. **Press `Esc` before switching windows**: losing focus does not pause.
+3. Switching windows pauses the match by itself; `Esc` resumes it.
 4. The match has a clock: 120 s without progress adds a rumor voice and 240 s
    releases the tiger. Pause while you explain.
 5. Practise the chase a few times. Dodge only when «¡ESQUIVA!» appears.
@@ -41,6 +41,6 @@ Spoken lines are in Spanish, ready to read aloud.
 ## If something goes wrong
 
 - Getting caught is fine for the demo: the ending screen explains why. `Esc` then `R` restarts.
-- The recorded voices come from an earlier script and do not always match the
-  subtitles. If asked, say the on-screen text is the current version.
+- Not every line has a recorded voice; read the subtitle aloud if the room is
+  quiet.
 - Have the screenshots in `docs/screenshots/` ready as a backup.

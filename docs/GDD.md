@@ -66,6 +66,11 @@ length never points at the right one (enforced by `test_interrogation.py`).
 | Wrong answer, or silence for 15 s | +1 rumor voice; a wrong answer disappears and the conversation goes on |
 | 120 s without calming anyone | +1 rumor voice |
 
+The interrogation keeps the proof found on screen. Answers are picked with `1`,
+`2` or `3` (number row or keypad), and keys are ignored for one second after a
+pick so a double press cannot choose blind. Switching to another window pauses
+the match.
+
 The rumor starts at 1 of 3, so the second mistake releases the tiger. A mistake
 shows no warning text on purpose: the screen turns red and a heartbeat starts.
 
@@ -100,9 +105,9 @@ the rumor grow.
 
 ## Audio
 
-- Recorded Spanish voice lines for the friend, the witnesses and the endings, one
-  voice at a time; the ending waits for the last line to finish. The recordings
-  predate the current script and do not always match the subtitles.
+- Recorded Spanish voice lines for two witnesses, two reactions and the endings,
+  one voice at a time; the ending waits for the last line to finish. Every other
+  line is subtitles only.
 - Everything else is synthesized: market ambience, footsteps, effects and a
   heartbeat that starts at 2 voices and speeds up during the chase.
 

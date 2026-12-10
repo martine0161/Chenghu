@@ -49,5 +49,5 @@ Its time limit is capped by the match clock, so a match never exceeds 5:00.
   and difficulty is tunable through a few constants covered by simulation tests.
 - **Tradeoff:** a player gets only one mistake, which is demanding for a
   first-time player.
-- **Tradeoff:** the recorded voice lines predate the new script, so subtitles and
-  audio can differ.
+- **Tradeoff:** recorded lines that no longer matched the new script were
+  removed, so part of the dialogue is subtitles only.

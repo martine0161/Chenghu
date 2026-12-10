@@ -1,7 +1,9 @@
 # Defense notes
 
 Likely hard questions, with short answers in Spanish and where to show it in the
-code. Paths are relative to `apps/game/modules/rendering/infrastructure/`.
+code. Bare file names in the graphics questions live in
+`apps/game/modules/rendering/infrastructure/`; other paths start at the
+repository root.
 
 ## Questions
 
@@ -40,12 +42,12 @@ code. Paths are relative to `apps/game/modules/rendering/infrastructure/`.
   así que las partidas completas se prueban sin abrir una ventana.
   (`docs/architecture.md`, ADR-0001)
 - **¿Cómo saben que la persecución es justa?** Está simulada en
-  `modules/world/tests/test_chase.py`: sin esquivar no se escapa; con reflejos
+  `apps/game/modules/world/tests/test_chase.py`: sin esquivar no se escapa; con reflejos
   normales sí. (ADR-0002)
 
 ## Limitations to admit before being asked
 
 - No gamma correction, no normal maps or PBR, flat normals on loaded models.
 - Only the main light casts shadows.
-- The moon drawn in the sky is not in the direction of the shadow-casting light.
-- The recorded voices predate the current script.
+- Not every line is voiced: recordings that contradicted the script were removed
+  and those lines show subtitles only.
