@@ -61,7 +61,7 @@ def run_game() -> None:
                             clock=clock, started=False, audio=audio, archive=archive, rng=rng
                         )
                         session.start()
-                    elif clock.paused:
+                    elif renderer.toggle_effect(pygame.key.name(event.key).upper()) or clock.paused:
                         continue
                     elif event.key in (pygame.K_SPACE, pygame.K_RETURN) and not session.started:
                         session.start()

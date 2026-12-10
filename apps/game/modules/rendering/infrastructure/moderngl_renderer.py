@@ -13,7 +13,9 @@ import pygame
 from PIL import Image
 from pyglm import glm
 
+from .bloom import BloomChain
 from .clue_props import build_clue_props
+from .effects import GraphicsSettings, ending_fade
 from .glb_loader import load_glb_parts
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
@@ -103,20 +105,10 @@ uniform float u_time;
 uniform float u_fear_vision;
 uniform float u_dizzy;
 uniform float u_panic;
+uniform sampler2D u_bloom;
+uniform float u_bloom_strength;
+uniform int u_tonemap;
 out vec4 f_color;
-
-vec3 sample_bloom(vec2 uv) {
-    vec2 px = vec2(1.0 / 640.0, 1.0 / 360.0);
-    vec3 acc = vec3(0.0);
-    for (int x = -2; x <= 2; x++) {
-        for (int y = -2; y <= 2; y++) {
-            vec3 c = texture(u_scene, uv + vec2(x, y) * px * 2.2).rgb;
-            float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            acc += c * smoothstep(0.58, 1.25, lum);
-        }
-    }
-    return acc / 25.0;
-}
 
 void main() {
     vec2 uv = v_uv;
@@ -143,8 +135,8 @@ void main() {
         col = mix(col, blur, 0.55 * u_dizzy);
     }
 
-    // Soft multi-tap bloom on lanterns, auras & tiger eyes
-    col += sample_bloom(uv) * (0.65 + 0.35 * u_fear_vision);
+    // Multi-pass bloom around lanterns, windows, auras & tiger eyes
+    col += texture(u_bloom, uv).rgb * u_bloom_strength * (1.0 + 0.4 * u_fear_vision);
 
     // Fear Vision indigo tint + radial scan pulse
     if (u_fear_vision > 0.01) {
@@ -162,7 +154,9 @@ void main() {
     }
 
     // ACES Filmic tone mapping
-    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    if (u_tonemap == 1) {
+        col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    }
     f_color = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 """
@@ -251,6 +245,8 @@ class ModernGLStoryRenderer:
         self.width = width
         self.height = height
         self.debug_mode = False
+        self.settings = GraphicsSettings()
+        self._ending_since: float | None = None
         self._paused = False
         self._hidden = hidden
         self._cursor_grabbed = False
@@ -294,6 +290,24 @@ class ModernGLStoryRenderer:
         self._fbo_color.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self._fbo_depth = self.ctx.depth_renderbuffer((width, height))
         self._fbo = self.ctx.framebuffer([self._fbo_color], self._fbo_depth)
+
+        # Multisampled twin of the scene buffer, resolved into it before post-processing
+        samples = min(4, self.ctx.max_samples)
+        self._fbo_msaa = self.ctx.framebuffer(
+            [self.ctx.renderbuffer((width, height), 4, samples=samples, dtype="f2")],
+            self.ctx.depth_renderbuffer((width, height), samples=samples),
+        )
+        self._bloom = BloomChain(self.ctx, width, height)
+
+        # Half-resolution mirrored view of the scene for the wet ground
+        self._reflection_tex = self.ctx.texture((width // 2, height // 2), 4, dtype="f2")
+        self._reflection_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+        self._reflection_tex.repeat_x = False
+        self._reflection_tex.repeat_y = False
+        self._reflection_fbo = self.ctx.framebuffer(
+            [self._reflection_tex], self.ctx.depth_renderbuffer((width // 2, height // 2))
+        )
+        self._reflection_pass = False
 
         quad = np.asarray(
             [-1, -1, 0, 0, 1, -1, 1, 0, 1, 1, 1, 1, -1, -1, 0, 0, 1, 1, 1, 1, -1, 1, 0, 1],
@@ -698,12 +712,14 @@ class ModernGLStoryRenderer:
         view = glm.rotate(view, glm.radians(180.0 - yaw_deg), glm.vec3(0, 1, 0))
         view = glm.translate(view, glm.vec3(-player_pos[0], -player_pos[1], -player_pos[2]))
 
-        # Pass 1: Render 3D scene to FBO
-        self._fbo.use()
+        settings = self.settings
         self.ctx.enable(moderngl.DEPTH_TEST)
-        self.ctx.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
-        self._draw_sky(proj, view, fog_col, zenith, moon_col, stars, ticks_s)
-
+        self._scene_prog["u_shadows_on"].value = int(settings.shadows)
+        self._scene_prog["u_lights_on"].value = int(settings.lights)
+        self._scene_prog["u_fog_on"].value = int(settings.fog)
+        self._scene_prog["u_wet"].value = 0
+        self._scene_prog["u_reflection"].value = 2
+        self._scene_prog["u_screen"].value = (float(self.width), float(self.height))
         self._scene_prog["u_proj"].write(_mat4_bytes(proj))
         self._scene_prog["u_view"].write(_mat4_bytes(view))
         self._scene_prog["u_cam_pos"].value = player_pos
@@ -741,8 +757,10 @@ class ModernGLStoryRenderer:
                 self._scene_prog["u_has_tex"].value = 1
             else:
                 self._scene_prog["u_has_tex"].value = 0
-            if not self._shadow_pass:
+            if not self._shadow_pass and not self._reflection_pass:
+                self._scene_prog["u_wet"].value = int(settings.reflections)
                 self._emit(self._ground_plane, gm)
+                self._scene_prog["u_wet"].value = 0
 
             self._draw_town()
 
@@ -880,10 +898,28 @@ class ModernGLStoryRenderer:
             self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
 
         self._render_shadow_map(player_pos, draw_world)
-        self._fbo.use()
         self._set_blobs(
             layouts, friend_pos, tiger_pos if tiger_stage >= 2 else None, townsfolk
         )
+
+        if settings.reflections:
+            # Pass 1: the world mirrored under the floor, into its own buffer
+            mirrored = glm.scale(view, glm.vec3(1.0, -1.0, 1.0))
+            self._reflection_fbo.use()
+            self._reflection_fbo.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
+            self._draw_sky(proj, mirrored, fog_col, zenith, moon_col, stars, ticks_s)
+            self._scene_prog["u_view"].write(_mat4_bytes(mirrored))
+            self._reflection_pass = True
+            draw_world()
+            self._reflection_pass = False
+            self._scene_prog["u_view"].write(_mat4_bytes(view))
+
+        # Pass 2: the scene itself
+        target = self._fbo_msaa if settings.msaa else self._fbo
+        target.use()
+        target.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
+        self._draw_sky(proj, view, fog_col, zenith, moon_col, stars, ticks_s)
+        self._reflection_tex.use(2)
         draw_world()
 
         # GPU Floating Particles (night embers / dawn golden motes)
@@ -898,10 +934,19 @@ class ModernGLStoryRenderer:
         self._particle_vao.render(moderngl.POINTS)
         self.ctx.depth_mask = True
 
-        # Pass 2: Fullscreen Post-Processing (Bloom + Fear Vision + Vignette + Dizzy + ACES)
-        self.ctx.screen.use()
+        if settings.msaa:
+            self.ctx.copy_framebuffer(self._fbo, self._fbo_msaa)
+
+        # Pass 3: Fullscreen Post-Processing (Bloom + Fear Vision + Vignette + Dizzy + ACES)
         self.ctx.disable(moderngl.DEPTH_TEST)
+        glow = self._bloom.render(self._fbo_color) if settings.bloom else None
+        self.ctx.screen.use()
         self._fbo_color.use(0)
+        if glow is not None:
+            glow.use(3)
+        self._post_prog["u_bloom"].value = 3
+        self._post_prog["u_bloom_strength"].value = 0.55 if glow is not None else 0.0
+        self._post_prog["u_tonemap"].value = int(settings.tonemap)
         self._post_prog["u_scene"].value = 0
         self._post_prog["u_time"].value = ticks_s
         self._post_prog["u_fear_vision"].value = 1.0 if fear_vision else 0.0
@@ -909,7 +954,7 @@ class ModernGLStoryRenderer:
         self._post_prog["u_panic"].value = 0.0 if belief_voices <= 1 else (0.45 if belief_voices == 2 else 1.0)
         self._post_vao.render(moderngl.TRIANGLES)
 
-        # Pass 3: Illustrated UI & Interrogation HUD
+        # Pass 4: Illustrated UI & Interrogation HUD
         self._render_hud(
             started=started,
             fear_vision=fear_vision,
@@ -1079,7 +1124,7 @@ class ModernGLStoryRenderer:
                 m = glm.rotate(m, swing, glm.vec3(0, 0, 1))
                 m = glm.translate(m, glm.vec3(0.0, -0.68, 0.0))
                 m = glm.scale(m, glm.vec3(0.78, 0.78, 0.78))
-                self._draw_mesh_parts(self._mesh_red_lantern, m, tint=(1.0, 0.35, 0.22, 1.0), emissive=0.85)
+                self._draw_mesh_parts(self._mesh_red_lantern, m, tint=(1.0, 0.35, 0.22, 1.0), emissive=1.7)
 
     def _draw_clue_prop(
         self,
@@ -1301,16 +1346,38 @@ class ModernGLStoryRenderer:
                 self._draw_bottom_banner(prompt_lines)
 
             if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
-                self._draw_ending_screen(cx, cy, outcome)
+                now = pygame.time.get_ticks() * 0.001
+                if self._ending_since is None:
+                    self._ending_since = now
+                self._draw_ending_screen(cx, cy, outcome, ending_fade(now - self._ending_since))
+            else:
+                self._ending_since = None
 
         if self._paused:
             self._draw_pause_screen(cy)
+        self._draw_effect_legend()
 
         raw = pygame.image.tobytes(self._hud_surface, "RGBA", True)
         self._hud_tex.write(raw)
         self._hud_tex.use(0)
         self._hud_prog["u_hud"].value = 0
         self._hud_vao.render(moderngl.TRIANGLES)
+
+    def toggle_effect(self, key: str) -> bool:
+        """Handle a graphics function key (F1, F2, F4-F9)."""
+        return self.settings.toggle(key, pygame.time.get_ticks() * 0.001)
+
+    def _draw_effect_legend(self) -> None:
+        lines = self.settings.legend(pygame.time.get_ticks() * 0.001)
+        if not lines:
+            return
+        box = pygame.Surface((390, 40 + 24 * len(lines)), pygame.SRCALPHA)
+        pygame.draw.rect(box, (8, 10, 18, 225), box.get_rect(), border_radius=10)
+        box.blit(self._font_xs.render("TÉCNICAS GRÁFICAS  (F1 fija el panel)", True, (255, 210, 110)), (14, 10))
+        for row, (text, enabled) in enumerate(lines):
+            color = (140, 240, 185) if enabled else (255, 130, 120)
+            box.blit(fit_text(self._font_xs, text, color, 362), (14, 36 + row * 24))
+        self._hud_surface.blit(box, (self.width - 406, 96))
 
     def _draw_pause_screen(self, cy: int) -> None:
         shade = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
@@ -1321,6 +1388,7 @@ class ModernGLStoryRenderer:
             (self._font_md, "[ESC] Continuar    [R] Reiniciar    [Q] Salir", (240, 240, 245), -30),
             (self._font_sm, "WASD mover · Shift correr · Mouse mirar", (190, 195, 215), 40),
             (self._font_sm, "F Vista del Miedo · E examinar y hablar · 1 / 2 responder", (190, 195, 215), 72),
+            (self._font_sm, "F1 a F9: activar y desactivar técnicas gráficas", (228, 196, 128), 104),
         )
         for font, text, color, offset in rows:
             surface = font.render(text, True, color)
@@ -1493,9 +1561,11 @@ class ModernGLStoryRenderer:
             s = fit_text(self._font_sm, line, (245, 236, 210), self.width - 210)
             self._hud_surface.blit(s, (104, y0 + 14 + idx * 30))
 
-    def _draw_ending_screen(self, cx: int, cy: int, outcome: str) -> None:
+    def _draw_ending_screen(self, cx: int, cy: int, outcome: str, opacity: float) -> None:
+        if opacity <= 0.0:
+            return
         overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-        overlay.fill((8, 9, 16, 225))
+        overlay.fill((8, 9, 16, int(225 * opacity)))
         self._hud_surface.blit(overlay, (0, 0))
         endings = {
             "victory_full": (
@@ -1529,8 +1599,11 @@ class ModernGLStoryRenderer:
             f"Voces del rumor: {self._voices}/3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
         )
         ss = fit_text(self._font_sm, score, (228, 196, 128), room)
+        for surface in (ss, ts, ls):
+            surface.set_alpha(int(255 * opacity))
         self._hud_surface.blit(ss, ((self.width - ss.get_width()) // 2, cy + 48))
         sub = self._font_sm.render("Pulsa [R] para jugar otra vez  |  [Q] para Salir", True, (185, 190, 210))
+        sub.set_alpha(int(255 * opacity))
         self._hud_surface.blit(ts, ((self.width - ts.get_width()) // 2, cy - 65))
         self._hud_surface.blit(ls, ((self.width - ls.get_width()) // 2, cy))
         self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 100))
