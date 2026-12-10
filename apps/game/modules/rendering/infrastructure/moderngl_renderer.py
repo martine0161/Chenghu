@@ -319,6 +319,8 @@ class ModernGLStoryRenderer:
             [self._reflection_tex], self.ctx.depth_renderbuffer((width // 2, height // 2))
         )
         self._reflection_pass = False
+        # See-through draws wait until everything solid is on screen.
+        self._translucent: list[Callable[[], None]] = []
 
         quad = np.asarray(
             [-1, -1, 0, 0, 1, -1, 1, 0, 1, 1, 1, 1, -1, -1, 0, 0, 1, 1, 1, 1, -1, 1, 0, 1],
@@ -589,6 +591,20 @@ class ModernGLStoryRenderer:
             else:
                 self._scene_prog["u_has_tex"].value = 0
             self._emit(part.vao, model)
+
+    def _flush_translucent(self, target: moderngl.Framebuffer) -> None:
+        """Blend the queued draws over the solid scene without writing depth."""
+        queue, self._translucent = self._translucent, []
+        for draw in queue:
+            # Depth first, colour second: a body never shows its own inner triangles.
+            target.color_mask = (False, False, False, False)
+            draw()
+            target.color_mask = (True, True, True, True)
+            target.depth_mask = False
+            self.ctx.depth_func = "<="
+            draw()
+            self.ctx.depth_func = "<"
+            target.depth_mask = True
 
     def _draw_box(
         self,
@@ -941,9 +957,15 @@ class ModernGLStoryRenderer:
             self._reflection_fbo.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
             self._draw_sky(proj, mirrored, fog_col, zenith, moon_col, stars, ticks_s)
             self._scene_prog["u_view"].write(_mat4_bytes(mirrored))
+            # Lighting must be computed from the camera under the floor too.
+            self._scene_prog["u_cam_pos"].value = (player_pos[0], -player_pos[1], player_pos[2])
+            self._scene_prog["u_clip_floor"].value = 1
             self._reflection_pass = True
             draw_world()
+            self._flush_translucent(self._reflection_fbo)
             self._reflection_pass = False
+            self._scene_prog["u_clip_floor"].value = 0
+            self._scene_prog["u_cam_pos"].value = player_pos
             self._scene_prog["u_view"].write(_mat4_bytes(view))
 
         # Pass 2: the scene itself
@@ -953,9 +975,10 @@ class ModernGLStoryRenderer:
         self._draw_sky(proj, view, fog_col, zenith, moon_col, stars, ticks_s)
         self._reflection_tex.use(2)
         draw_world()
+        self._flush_translucent(target)
 
         # GPU Floating Particles (night embers / dawn golden motes)
-        self.ctx.depth_mask = False
+        target.depth_mask = False
         self._particle_prog["u_proj"].write(_mat4_bytes(proj))
         self._particle_prog["u_view"].write(_mat4_bytes(view))
         self._particle_prog["u_time"].value = ticks_s
@@ -964,7 +987,7 @@ class ModernGLStoryRenderer:
             p_col = (0.35, 0.92, 1.0)
         self._particle_prog["u_color"].value = p_col
         self._particle_vao.render(moderngl.POINTS)
-        self.ctx.depth_mask = True
+        target.depth_mask = True
 
         if settings.msaa:
             self.ctx.copy_framebuffer(self._fbo, self._fbo_msaa)
@@ -1190,7 +1213,12 @@ class ModernGLStoryRenderer:
         if glow:
             # Vertical translucent cyan Fear Vision light beacon rising from the real clue
             pulse = 0.18 + 0.10 * math.sin(ticks_s * 5.0)
-            self._draw_box(cx, 3.2, cz, 0.12, 2.6, 0.12, (0.2, 1.0, 0.95, pulse), emissive=1.4)
+            if not self._shadow_pass:
+                self._translucent.append(
+                    lambda: self._draw_box(
+                        cx, 3.2, cz, 0.12, 2.6, 0.12, (0.2, 1.0, 0.95, pulse), emissive=1.4
+                    )
+                )
 
     @staticmethod
     def _witness_gesture(
@@ -1322,14 +1350,18 @@ class ModernGLStoryRenderer:
             tm = glm.scale(tm, glm.vec3(breath, breath, 1.0))
         if self._mesh_tiger:
             if stage == 2:
-                self._draw_mesh_parts(
-                    self._mesh_tiger,
-                    tm,
-                    tint=(0.35, 0.08, 0.12, 0.48),
-                    emissive=0.15,
-                    rim_color=(1.0, 0.18, 0.22),
-                    rim_power=1.8,
-                )
+                # A shadow of a tiger: see-through, so it must not cast one itself.
+                if not self._shadow_pass:
+                    self._translucent.append(
+                        lambda: self._draw_mesh_parts(
+                            self._mesh_tiger,
+                            tm,
+                            tint=(0.35, 0.08, 0.12, 0.48),
+                            emissive=0.15,
+                            rim_color=(1.0, 0.18, 0.22),
+                            rim_power=1.8,
+                        )
+                    )
             else:
                 pulse = 0.85 + 0.15 * math.sin(ticks_s * 8.0)
                 self._set_rig(
