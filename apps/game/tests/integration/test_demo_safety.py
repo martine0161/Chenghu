@@ -6,6 +6,7 @@ import pygame
 import pytest
 from controls import KeyAction, answer_for_key, route_key, should_pause_on_focus_loss
 from modules.audio.public import NullAudioAdapter, PygameAudioAdapter
+from modules.rendering.infrastructure.hud_panels import FLASH_TEXT
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
@@ -208,3 +209,17 @@ def test_other_witnesses_still_call_out_while_a_clue_is_pending() -> None:
 
     assert "witness_gossip" in audio.cues_played
     assert session.status_banner == found
+
+
+def test_every_new_believer_is_announced() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+
+    clock.advance(120.1)
+    session.step()
+
+    flash = session.flash()
+    assert flash is not None
+    assert flash[0] == "error"
+    assert "DOS personas" in FLASH_TEXT["error"]
+    assert "TRES personas" in FLASH_TEXT["tiger"]

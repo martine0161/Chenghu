@@ -1526,7 +1526,7 @@ class ModernGLStoryRenderer:
         for text, color in (
             (f"TIEMPO {mins:02d}:{secs:02d}", (255, 120, 105) if rem <= 60 else (245, 240, 230)),
             (f"TESTIGOS DESMENTIDOS {debunked}/{total}", (140, 245, 190)),
-            ("RUMOR", (255, 175, 120)),
+            ("LO CREEN", (255, 175, 120)),
         ):
             surface = self._font_sm.render(text, True, color)
             self._hud_surface.blit(surface, (x, 15))
@@ -1668,7 +1668,7 @@ class ModernGLStoryRenderer:
         elapsed = int(max(0.0, 300.0 - self._remaining_sec))
         score = (
             f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
-            f"Voces del rumor: {self._voices}/3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
+            f"Personas que lo creen: {self._voices} de 3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
         )
         proverb = fit_text(self._font_sm, f"«{PROVERB}»", (255, 210, 110), room)
         rows = [(ts, cy - 185), (ls, cy - 122), (proverb, cy - 78)]
