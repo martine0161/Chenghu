@@ -17,6 +17,8 @@ from .geometry import Vec3
 
 BODY_DISTANCE = 0.8
 TIGER_WINDUP_SEC = 1.5
+# The roar opens on the tiger; this much of it is spent turning the player to the exit.
+TURN_TO_GATE_SEC = 0.7
 # The exit gate needs this long to swing open, so there is always a real chase.
 GATE_OPENS_SEC = 8.0
 TIGER_SPAWN_GAP = 9.0
@@ -195,7 +197,9 @@ class WorldState:
             forward = 0.0  # a dodge is a full sidestep, even with forward held
         if dt <= 0 or not moving:
             return
-        yaw_rad = math.radians(self.player.yaw_deg)
+        # While the camera is still turning, forward already means "to the exit".
+        heading = self._yaw_to(self.gate_pos) if self.tiger.windup_sec > 0 else self.player.yaw_deg
+        yaw_rad = math.radians(heading)
         fx, fz = math.sin(yaw_rad), math.cos(yaw_rad)
         # Right-handed OpenGL basis: right = forward x up = (-cos(yaw), 0, sin(yaw))
         rx, rz = -math.cos(yaw_rad), math.sin(yaw_rad)
@@ -243,6 +247,8 @@ class WorldState:
 
     def _slide_around_people(self, dx: float, dz: float, step: float) -> None:
         """Slide past the story characters, who stand their ground."""
+        if self.tiger.active:
+            return  # they leave the stage when the tiger is real
         for body in [self.friend_pos, *(layout.witness_pos for layout in self.layouts)]:
             ox, oz = self.player.pos.x - body.x, self.player.pos.z - body.z
             dist = math.hypot(ox, oz)
@@ -303,6 +309,18 @@ class WorldState:
             self.tiger.pounce_warning_sec = 0.0
             self.tiger.stumble_sec = 0.0
             self.tiger.chase_elapsed_sec = 0.0
+            self.player.yaw_deg = self._yaw_to(self.tiger.pos)
+            self.player.pitch_deg = 0.0
+
+    def _yaw_to(self, target: Vec3) -> float:
+        dx, dz = target.x - self.player.pos.x, target.z - self.player.pos.z
+        return math.degrees(math.atan2(dx, dz)) % 360.0
+
+    def _turn_to_gate(self, dt: float) -> None:
+        """Swing the camera so that it faces the exit exactly when the roar ends."""
+        delta = (self._yaw_to(self.gate_pos) - self.player.yaw_deg + 180.0) % 360.0 - 180.0
+        share = min(1.0, dt / max(self.tiger.windup_sec, dt))
+        self.player.yaw_deg = (self.player.yaw_deg + delta * share) % 360.0
 
     def step_climax(self, dt: float) -> tuple[bool, bool]:
         """Advance the chase and return (caught, escaped)."""
@@ -313,6 +331,8 @@ class WorldState:
         if tiger.gate_opens_in_sec <= 0 and self._reached_gate():
             return False, True
         if tiger.windup_sec > 0:
+            if tiger.windup_sec - dt <= TURN_TO_GATE_SEC:
+                self._turn_to_gate(dt)
             tiger.windup_sec -= dt
             return False, False
         if tiger.stumble_sec > 0:

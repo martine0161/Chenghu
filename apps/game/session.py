@@ -29,7 +29,7 @@ from shared.events import EventBus
 from packages.contracts import EndingType, MatchResultCreate
 
 QUESTION_SEC = 15.0
-FLASH_SEC = 1.8
+FLASH_SEC = 3.0
 # After picking an answer the options move, so a double press would pick one blind.
 ANSWER_LOCK_SEC = 1.0
 ENDINGS = (
@@ -129,7 +129,8 @@ class GameSession:
         self._world.set_tiger_stage(event.voices)
         self._audio.set_tension(event.voices)
         if event.voices == 2:
-            # No warning on purpose: the red sky and the heartbeat speak for themselves.
+            # No warning on purpose: it says who believes now, not what comes next.
+            self._flash = ("error", self._clock.now())
             self._audio.play_cue("tiger_shadow")
 
     def _on_sector_debunked(self, event: SectorDebunked) -> None:

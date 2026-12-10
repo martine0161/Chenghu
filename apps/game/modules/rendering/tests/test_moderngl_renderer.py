@@ -8,6 +8,7 @@ import pygame
 import pytest
 from main import render_frame
 from modules.rendering.infrastructure.moderngl_renderer import MOON_LIGHT_DIR
+from modules.rendering.infrastructure.shaders import SCENE_VERT
 from modules.rendering.public import ModernGLStoryRenderer, load_glb_parts
 from session import GameSession
 from shared.clock import FakeClock
@@ -179,5 +180,114 @@ def test_the_visible_moon_is_where_the_shadows_come_from() -> None:
         render_frame(renderer, session, paused=False)
 
         assert renderer._sky_prog["u_moon_dir"].value == pytest.approx(MOON_LIGHT_DIR)
+    finally:
+        renderer.close()
+
+
+def test_story_characters_leave_the_stage_when_the_tiger_is_real(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        world = session.snapshots()[1]
+        story = {(p.x, p.z) for p in (world.friend_pos, *(l.witness_pos for l in world.layouts))}
+        drawn: set[tuple[float, float]] = set()
+        monkeypatch.setattr(renderer, "_draw_character", lambda x, z, **_: drawn.add((x, z)))
+
+        render_frame(renderer, session, paused=False)
+        assert story <= drawn
+
+        drawn.clear()
+        session._rumor.make_mistake("a")
+        session._rumor.make_mistake("b")
+        render_frame(renderer, session, paused=False)
+
+        assert not story & drawn
+    finally:
+        renderer.close()
+
+
+def test_normals_stay_perpendicular_when_a_model_is_squashed() -> None:
+    renderer = _hidden_renderer()
+    try:
+        ctx = renderer.ctx
+        prog = ctx.program(vertex_shader=SCENE_VERT, varyings=["v_normal"])
+        squash = np.diag([1.0, 1.0, 0.5, 1.0]).astype("f4")
+        prog["u_model"].write(squash.tobytes())
+        slope = 2.0**-0.5
+        vbo = ctx.buffer(np.array([0.0, slope, slope], dtype="f4").tobytes())
+        vao = ctx.vertex_array(prog, [(vbo, "3f", "in_norm")])
+        out = ctx.buffer(reserve=12)
+
+        vao.transform(out, vertices=1)
+
+        # A 45 degree slope squashed along z gets steeper, so its normal leans to z.
+        assert np.frombuffer(out.read(), dtype="f4") == pytest.approx([0.0, 0.4472, 0.8944], abs=1e-3)
+    finally:
+        renderer.close()
+
+
+def test_the_reflection_is_lit_from_the_mirrored_camera(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        seen: dict[bool, tuple[float, ...]] = {}
+        original = renderer._draw_claw_wall
+
+        def spy(ticks_s: float) -> None:
+            if not renderer._shadow_pass:
+                seen[renderer._reflection_pass] = renderer._scene_prog["u_cam_pos"].value
+            original(ticks_s)
+
+        monkeypatch.setattr(renderer, "_draw_claw_wall", spy)
+
+        render_frame(renderer, session, paused=False)
+
+        x, y, z = seen[False]
+        assert seen[True] == pytest.approx((x, -y, z))
+    finally:
+        renderer.close()
+
+
+def test_the_see_through_tiger_casts_no_solid_shadow(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        session._rumor.make_mistake("a")
+        passes: list[bool] = []
+        original = renderer._draw_mesh_parts
+
+        def spy(parts, model, **kwargs) -> None:
+            if kwargs.get("tint", (1, 1, 1, 1))[3] < 1.0:
+                passes.append(renderer._shadow_pass)
+            original(parts, model, **kwargs)
+
+        monkeypatch.setattr(renderer, "_draw_mesh_parts", spy)
+
+        render_frame(renderer, session, paused=False)
+
+        assert passes
+        assert not any(passes)
+    finally:
+        renderer.close()
+
+
+def test_every_story_character_looks_different(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        world = session.snapshots()[1]
+        story = {(p.x, p.z) for p in (world.friend_pos, *(l.witness_pos for l in world.layouts))}
+        looks: dict[tuple[float, float], str | None] = {}
+
+        def spy(x: float, z: float, **kwargs) -> None:
+            if (x, z) in story:
+                looks[(x, z)] = kwargs.get("costume")
+
+        monkeypatch.setattr(renderer, "_draw_character", spy)
+
+        render_frame(renderer, session, paused=False)
+
+        assert len(looks) == 4
+        assert len(set(looks.values())) == 4
     finally:
         renderer.close()

@@ -16,6 +16,7 @@ from pyglm import glm
 from .bloom import BloomChain
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
 from .clue_props import build_clue_props
+from .costumes import COSTUMES, SHAPES, lathe_vertices
 from .effects import GraphicsSettings, ending_fade
 from .glb_loader import load_glb_parts
 from .hud_panels import (
@@ -319,6 +320,8 @@ class ModernGLStoryRenderer:
             [self._reflection_tex], self.ctx.depth_renderbuffer((width // 2, height // 2))
         )
         self._reflection_pass = False
+        # See-through draws wait until everything solid is on screen.
+        self._translucent: list[Callable[[], None]] = []
 
         quad = np.asarray(
             [-1, -1, 0, 0, 1, -1, 1, 0, 1, 1, 1, 1, -1, -1, 0, 0, 1, 1, 1, 1, -1, 1, 0, 1],
@@ -333,6 +336,9 @@ class ModernGLStoryRenderer:
 
         # Base geometry VAOs
         self._unit_box = self._upload_raw_verts(_make_box_vertices(1.0, 1.0, 1.0))
+        self._shapes = {
+            name: self._upload_raw_verts(lathe_vertices(profile)) for name, profile in SHAPES.items()
+        }
         self._ground_plane = self._upload_raw_verts(_make_plane_vertices(240.0, 240.0))
 
         self._town = [
@@ -590,6 +596,20 @@ class ModernGLStoryRenderer:
                 self._scene_prog["u_has_tex"].value = 0
             self._emit(part.vao, model)
 
+    def _flush_translucent(self, target: moderngl.Framebuffer) -> None:
+        """Blend the queued draws over the solid scene without writing depth."""
+        queue, self._translucent = self._translucent, []
+        for draw in queue:
+            # Depth first, colour second: a body never shows its own inner triangles.
+            target.color_mask = (False, False, False, False)
+            draw()
+            target.color_mask = (True, True, True, True)
+            target.depth_mask = False
+            self.ctx.depth_func = "<="
+            draw()
+            self.ctx.depth_func = "<"
+            target.depth_mask = True
+
     def _draw_box(
         self,
         cx: float,
@@ -756,6 +776,13 @@ class ModernGLStoryRenderer:
         self._scene_prog["u_light_col"].value = light_colors
 
         screen_markers: list[tuple[float, float, str, tuple[int, int, int]]] = []
+        # Nobody may stand between the player and the tiger.
+        tiger_is_real = tiger_stage >= 3
+        bystanders = [
+            person
+            for person in townsfolk
+            if not tiger_is_real or math.hypot(person.x - tiger_pos[0], person.z - tiger_pos[2]) > 6.0
+        ]
 
         def draw_world() -> None:
             screen_markers.clear()
@@ -829,21 +856,22 @@ class ModernGLStoryRenderer:
             self._draw_box(gx, 4.6, gz, 5.0, 0.55, 0.7, gate_col, emissive=0.65)
 
             # Friend character (real textured .glb!)
-            self._draw_character(
-                friend_pos[0],
-                friend_pos[2],
-                face_pos=player_pos,
-                mesh=self._mesh_villager,
-                height=1.85,
-                tint=(0.88, 0.98, 1.0, 1.0),
-                aura=AURA_RGB["friend"],
-                fear_vision=fear_vision,
-                ticks_s=ticks_s,
-                gesture=1.0 if outcome == "awakening" else 0.0,
-            )
+            if not tiger_is_real:
+                self._draw_character(
+                    friend_pos[0],
+                    friend_pos[2],
+                    face_pos=player_pos,
+                    mesh=self._mesh_villager,
+                    height=1.85,
+                    costume="friend",
+                    aura=AURA_RGB["friend"],
+                    fear_vision=fear_vision,
+                    ticks_s=ticks_s,
+                    gesture=1.0 if outcome == "awakening" else 0.0,
+                )
 
             self._draw_townsfolk(
-                townsfolk, player_pos, proj, view, fear_vision, ticks_s, screen_markers
+                bystanders, player_pos, proj, view, fear_vision, ticks_s, screen_markers
             )
 
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
@@ -885,12 +913,9 @@ class ModernGLStoryRenderer:
                                 col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
                                 screen_markers.append((pt[0], pt[1], lbl, col))
 
+                if tiger_is_real:
+                    continue
                 w_mesh = self._mesh_judge if idx in (0, 2) else self._mesh_villager
-                w_tints = [
-                    (1.0, 0.90, 0.72, 1.0),
-                    (0.95, 0.76, 0.76, 1.0),
-                    (0.78, 0.74, 0.95, 1.0),
-                ]
                 w_aura = (0.22, 0.92, 0.98) if st == "debunked" else AURA_RGB.get(sector_id, (1.0, 0.3, 0.3))
                 self._draw_character(
                     witness[0],
@@ -898,7 +923,7 @@ class ModernGLStoryRenderer:
                     face_pos=player_pos,
                     mesh=w_mesh,
                     height=1.92 if idx in (0, 2) else 1.85,
-                    tint=w_tints[idx % len(w_tints)],
+                    costume=sector_id,
                     aura=w_aura,
                     fear_vision=fear_vision,
                     ticks_s=ticks_s + idx * 1.7,
@@ -918,7 +943,10 @@ class ModernGLStoryRenderer:
 
         self._render_shadow_map(player_pos, draw_world)
         self._set_blobs(
-            layouts, friend_pos, tiger_pos if tiger_stage >= 2 else None, townsfolk
+            layouts,
+            None if tiger_is_real else friend_pos,
+            tiger_pos if tiger_stage >= 2 else None,
+            bystanders,
         )
 
         if settings.reflections:
@@ -928,9 +956,15 @@ class ModernGLStoryRenderer:
             self._reflection_fbo.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
             self._draw_sky(proj, mirrored, fog_col, zenith, moon_col, stars, ticks_s)
             self._scene_prog["u_view"].write(_mat4_bytes(mirrored))
+            # Lighting must be computed from the camera under the floor too.
+            self._scene_prog["u_cam_pos"].value = (player_pos[0], -player_pos[1], player_pos[2])
+            self._scene_prog["u_clip_floor"].value = 1
             self._reflection_pass = True
             draw_world()
+            self._flush_translucent(self._reflection_fbo)
             self._reflection_pass = False
+            self._scene_prog["u_clip_floor"].value = 0
+            self._scene_prog["u_cam_pos"].value = player_pos
             self._scene_prog["u_view"].write(_mat4_bytes(view))
 
         # Pass 2: the scene itself
@@ -940,9 +974,10 @@ class ModernGLStoryRenderer:
         self._draw_sky(proj, view, fog_col, zenith, moon_col, stars, ticks_s)
         self._reflection_tex.use(2)
         draw_world()
+        self._flush_translucent(target)
 
         # GPU Floating Particles (night embers / dawn golden motes)
-        self.ctx.depth_mask = False
+        target.depth_mask = False
         self._particle_prog["u_proj"].write(_mat4_bytes(proj))
         self._particle_prog["u_view"].write(_mat4_bytes(view))
         self._particle_prog["u_time"].value = ticks_s
@@ -951,7 +986,7 @@ class ModernGLStoryRenderer:
             p_col = (0.35, 0.92, 1.0)
         self._particle_prog["u_color"].value = p_col
         self._particle_vao.render(moderngl.POINTS)
-        self.ctx.depth_mask = True
+        target.depth_mask = True
 
         if settings.msaa:
             self.ctx.copy_framebuffer(self._fbo, self._fbo_msaa)
@@ -1043,14 +1078,16 @@ class ModernGLStoryRenderer:
                 tuple[float, float, float],
             ]
         ],
-        friend_pos: tuple[float, float, float],
+        friend_pos: tuple[float, float, float] | None,
         tiger_pos: tuple[float, float, float] | None,
         townsfolk: Sequence[TownspersonView],
     ) -> None:
-        blobs = [(friend_pos[0], friend_pos[2], 0.65)]
+        blobs = [] if friend_pos is None else [(friend_pos[0], friend_pos[2], 0.65)]
         blobs += [(person.x, person.z, 0.6) for person in townsfolk]
         for _, _, clue, decoy, witness in layouts:
-            blobs += [(witness[0], witness[2], 0.65), (clue[0], clue[2], 0.6), (decoy[0], decoy[2], 0.6)]
+            if friend_pos is not None:
+                blobs.append((witness[0], witness[2], 0.65))
+            blobs += [(clue[0], clue[2], 0.6), (decoy[0], decoy[2], 0.6)]
         blobs += [(x, z, 0.8) for x, z in BARREL_SPOTS]
         blobs += [(-3.5, 16.0, 1.0), (3.5, 16.0, 1.0)]
         if tiger_pos is not None:
@@ -1175,7 +1212,12 @@ class ModernGLStoryRenderer:
         if glow:
             # Vertical translucent cyan Fear Vision light beacon rising from the real clue
             pulse = 0.18 + 0.10 * math.sin(ticks_s * 5.0)
-            self._draw_box(cx, 3.2, cz, 0.12, 2.6, 0.12, (0.2, 1.0, 0.95, pulse), emissive=1.4)
+            if not self._shadow_pass:
+                self._translucent.append(
+                    lambda: self._draw_box(
+                        cx, 3.2, cz, 0.12, 2.6, 0.12, (0.2, 1.0, 0.95, pulse), emissive=1.4
+                    )
+                )
 
     @staticmethod
     def _witness_gesture(
@@ -1203,7 +1245,8 @@ class ModernGLStoryRenderer:
         face_pos: tuple[float, float, float],
         mesh: list[_GpuPart],
         height: float,
-        tint: tuple[float, float, float, float],
+        tint: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+        costume: str | None = None,
         aura: tuple[float, float, float],
         fear_vision: bool,
         ticks_s: float,
@@ -1224,11 +1267,27 @@ class ModernGLStoryRenderer:
         cm = glm.rotate(cm, yaw, glm.vec3(0, 1, 0))
         # Idle weight shift keeps standing characters from looking frozen.
         cm = glm.rotate(cm, math.sin(ticks_s * 0.9) * 0.025 * (1.0 - walk), glm.vec3(0, 0, 1))
+        outfit = COSTUMES.get(costume) if costume else None
+        if outfit is not None:
+            cm = glm.scale(cm, glm.vec3(outfit.scale))
+            self._scene_prog["u_dye"].value = outfit.dye
+            self._scene_prog["u_dye_top"].value = outfit.neck
         self._set_rig(
             enabled=True, height=height, walk=walk, phase=phase, gesture=gesture, time=ticks_s
         )
         self._draw_mesh_parts(mesh, cm, tint=tint, rim_color=rim_c, rim_power=rim_p)
         self._set_rig(enabled=False)
+        self._scene_prog["u_dye"].value = (1.0, 1.0, 1.0, 0.0)
+        for piece in outfit.pieces if outfit else ():
+            m = glm.translate(cm, glm.vec3(*piece.position))
+            m = glm.rotate(m, piece.pitch, glm.vec3(1, 0, 0))
+            m = glm.scale(m, glm.vec3(*piece.size))
+            self._scene_prog["u_base_color"].value = piece.color
+            self._scene_prog["u_has_tex"].value = 0
+            self._scene_prog["u_emissive"].value = 0.0
+            self._scene_prog["u_rim_color"].value = rim_c
+            self._scene_prog["u_rim_power"].value = rim_p
+            self._emit(self._shapes[piece.shape], m)
 
     def _draw_tiger_face(self, tiger_model: glm.mat4, *, roaring: bool, ticks_s: float) -> None:
         """Glaring eyes and open jaws: the stock model looks friendly without them."""
@@ -1307,14 +1366,18 @@ class ModernGLStoryRenderer:
             tm = glm.scale(tm, glm.vec3(breath, breath, 1.0))
         if self._mesh_tiger:
             if stage == 2:
-                self._draw_mesh_parts(
-                    self._mesh_tiger,
-                    tm,
-                    tint=(0.35, 0.08, 0.12, 0.48),
-                    emissive=0.15,
-                    rim_color=(1.0, 0.18, 0.22),
-                    rim_power=1.8,
-                )
+                # A shadow of a tiger: see-through, so it must not cast one itself.
+                if not self._shadow_pass:
+                    self._translucent.append(
+                        lambda: self._draw_mesh_parts(
+                            self._mesh_tiger,
+                            tm,
+                            tint=(0.35, 0.08, 0.12, 0.48),
+                            emissive=0.15,
+                            rim_color=(1.0, 0.18, 0.22),
+                            rim_power=1.8,
+                        )
+                    )
             else:
                 pulse = 0.85 + 0.15 * math.sin(ticks_s * 8.0)
                 self._set_rig(
@@ -1511,7 +1574,7 @@ class ModernGLStoryRenderer:
         for text, color in (
             (f"TIEMPO {mins:02d}:{secs:02d}", (255, 120, 105) if rem <= 60 else (245, 240, 230)),
             (f"TESTIGOS DESMENTIDOS {debunked}/{total}", (140, 245, 190)),
-            ("RUMOR", (255, 175, 120)),
+            ("LO CREEN", (255, 175, 120)),
         ):
             surface = self._font_sm.render(text, True, color)
             self._hud_surface.blit(surface, (x, 15))
@@ -1653,7 +1716,7 @@ class ModernGLStoryRenderer:
         elapsed = int(max(0.0, 300.0 - self._remaining_sec))
         score = (
             f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
-            f"Voces del rumor: {self._voices}/3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
+            f"Personas que lo creen: {self._voices} de 3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
         )
         proverb = fit_text(self._font_sm, f"«{PROVERB}»", (255, 210, 110), room)
         rows = [(ts, cy - 185), (ls, cy - 122), (proverb, cy - 78)]

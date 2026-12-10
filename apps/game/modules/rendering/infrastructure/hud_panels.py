@@ -15,6 +15,13 @@ MUTED = (188, 193, 212)
 GREEN = (110, 245, 180)
 RED = (255, 105, 95)
 
+# Each new believer is the proverb happening in front of the player.
+FLASH_TEXT = {
+    "calm": "¡RUMOR CALMADO!",
+    "error": "Ahora DOS personas aseguran que hay un tigre",
+    "tiger": "TRES personas lo aseguran: ¡EL TIGRE ES REAL!",
+}
+
 PROVERB = "Si una persona dice que hay un tigre, no le crees. Si lo dicen tres, sí."
 
 RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
@@ -42,7 +49,7 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         (
             "si se acaba el tiempo, o si el rumor crece tanto que te alcanza.",
             "El rumor crece cuando te equivocas, callas o tardas demasiado.",
-            "Ya tiene 1 voz de 3: solo aguantas 1 error.",
+            "Ya lo cree 1 persona; a la tercera, es real. Solo aguantas 1 error.",
         ),
         RED,
     ),
@@ -174,13 +181,15 @@ def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
 
 
 def draw_flash(target: pygame.Surface, fonts: Fonts, kind: str, strength: float) -> None:
-    """A short full-screen reaction. A mistake only tints the screen: no warning text."""
+    """A short full-screen reaction. It says who believes, never what comes next."""
     color = {"calm": (40, 190, 130), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
     veil = pygame.Surface(target.get_size(), pygame.SRCALPHA)
     veil.fill((*color, int((60 if kind == "calm" else 130) * strength)))
     target.blit(veil, (0, 0))
-    text = {"calm": "¡RUMOR CALMADO!", "tiger": "¡EL TIGRE ES REAL!"}.get(kind)
-    if text:
-        title = fonts.lg.render(text, True, WHITE)
-        title.set_alpha(int(255 * min(1.0, strength * 2)))
-        _centered(target, title, target.get_height() // 2 - 110)
+    title = fit_text(fonts.lg, FLASH_TEXT[kind], WHITE, target.get_width() - 80)
+    alpha = int(255 * min(1.0, strength * 2))
+    y = target.get_height() // 2 - 110
+    band = pygame.Rect(0, y - 14, target.get_width(), title.get_height() + 28)
+    _box(target, band, (10, 8, 14, alpha * 3 // 4))
+    title.set_alpha(alpha)
+    _centered(target, title, y)

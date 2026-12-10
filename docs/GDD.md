@@ -26,7 +26,7 @@ The title screen (and the pause menu) states, in Spanish:
 | Pierdes | Time runs out, or the rumor grows until it catches you. |
 
 During the match the HUD shows the clock, the number of witnesses debunked, a
-three-slot rumor meter and the current step (`Paso 1 de 2` find the proof,
+three-slot meter of people who believe the rumor (`LO CREEN`) and the current step (`Paso 1 de 2` find the proof,
 `Paso 2 de 2` question the witness) with a direction arrow and distance.
 
 ## Flow
@@ -37,7 +37,7 @@ three-slot rumor meter and the current step (`Paso 1 de 2` find the proof,
 
 | Scene | Witness | Real proof | Decoy | What the witness fears |
 |-------|---------|------------|-------|------------------------|
-| Silk stall (prejudice) | The silk seller | Dyed silk caught on a nail | The foreigner's bag | Orange and black stripes |
+| Silk stall (prejudice) | The silk seller | A striped strip on a nail that stains the fingers (her own dyed silk) | The foreigner's bag | Orange and black stripes |
 | Jar alley (gossip) | The boy in the alley | Paw prints with claw marks | A cracked jar | A merchant's shout |
 | Plaza (condemnation) | The magistrate | A pine branch before a flame | A fallen spear | Giant claws swaying on a wall |
 
@@ -57,8 +57,14 @@ Two questions per witness, three answers each, shuffled, 15 seconds per question
    was assumed.
 2. **Show what it was:** pick the explanation the proof supports.
 
-The three answers share the same grammatical form and a similar length, and
-length never points at the right one (enforced by `test_interrogation.py`).
+The three answers share the same grammatical form and a similar length. Clues
+describe what is seen without stating the conclusion, and wrong answers reuse
+their words, so neither length nor word matching finds the right one (enforced by
+`test_interrogation.py`).
+
+Each witness is recognisable at a glance: the silk seller wears a rose robe and
+headscarf, the boy blue clothes and a straw hat, the magistrate a purple robe
+and a winged official cap.
 
 | Event | Effect |
 |-------|--------|
@@ -71,13 +77,16 @@ The interrogation keeps the proof found on screen. Answers are picked with `1`,
 pick so a double press cannot choose blind. Switching to another window pauses
 the match.
 
-The rumor starts at 1 of 3, so the second mistake releases the tiger. A mistake
-shows no warning text on purpose: the screen turns red and a heartbeat starts.
+The rumor starts with 1 believer of 3, so the second mistake releases the tiger.
+Each new one is announced (*«Ahora DOS personas aseguran que hay un tigre»*,
+then *«TRES personas lo aseguran: ¡el tigre es real!»*). The game says who
+believes, never what comes next, so the tiger is still a surprise.
 
 ## The Chase
 
-At 3 voices the tiger appears 9 m south of the player (away from the gate),
-roars for 1.5 s and runs after them.
+At 3 voices the tiger appears 9 m south of the player (away from the gate) and
+roars for 1.5 s. The camera looks at it, then turns to the exit, and the story
+characters leave the stage so nothing blocks the view.
 
 | Rule | Value |
 |------|-------|
