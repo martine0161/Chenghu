@@ -30,12 +30,15 @@ def test_session_stall_triggers_climax_and_capture() -> None:
     clock = FakeClock()
     audio = NullAudioAdapter()
     session = GameSession(clock=clock, skip_awakening=True, audio=audio)
+    tensions = []
     for _ in range(260):
         clock.advance(1.0)
         session.step()
+        tensions.append(audio.tension)
     rumor_snap, _ = session.snapshots()
     assert rumor_snap.outcome == GameOutcome.DEFEAT_CAUGHT
-    assert audio.tension == 3
+    assert max(tensions) == 3
+    assert audio.tension == 1
     assert "tiger_roar" in audio.cues_played
 
 

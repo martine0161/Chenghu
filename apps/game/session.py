@@ -122,6 +122,7 @@ class GameSession:
         self.status_banner = "¡3/3 VOCES! ¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE!"
 
     def _on_match_ended(self, event: MatchEnded) -> None:
+        self._audio.set_tension(1)
         self._audio.play_cue(f"ending_{event.outcome}")
         if self._archive is not None:
             snap = self._rumor.snapshot()

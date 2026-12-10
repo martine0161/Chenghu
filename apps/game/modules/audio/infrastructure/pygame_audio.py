@@ -151,10 +151,14 @@ class PygameAudioAdapter(AudioPort):
 
     def set_tension(self, voices: int) -> None:
         self._current_voices = voices
-        heartbeat = self._heartbeats.get(min(voices, 3))
-        if not self._enabled or heartbeat is None:
+        if not self._enabled:
             return
         channel = pygame.mixer.Channel(HEARTBEAT_CHANNEL)
+        heartbeat = self._heartbeats.get(min(voices, 3))
+        if heartbeat is None:
+            channel.stop()
+            pygame.mixer.Channel(AMBIENCE_CHANNEL).set_volume(0.55)
+            return
         channel.set_volume(0.40 if voices == 2 else 0.75)
         channel.play(heartbeat, loops=-1)
         # The market hushes as fear takes over.
