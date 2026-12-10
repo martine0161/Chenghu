@@ -28,6 +28,7 @@ from .hud_panels import (
     draw_rules_card,
     ending_copy,
 )
+from .objective import next_objective
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
     MAX_BLOBS,
@@ -817,7 +818,8 @@ class ModernGLStoryRenderer:
                     rim_power=3.0,
                 )
 
-            self._draw_claw_wall(ticks_s)
+            # Once the player explains the shadow, the wall is just a wall.
+            self._draw_claw_wall(ticks_s, shadow=sector_states.get("condemnation") != "debunked")
 
             # Guardian lions at the entrance
             if self._mesh_lion:
@@ -876,10 +878,8 @@ class ModernGLStoryRenderer:
             )
 
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
-            active_sector_id = next(
-                (sid for sid, _, _, _, _ in layouts if sector_states.get(sid, "pending") in ("pending", "clue_found")),
-                None,
-            )
+            objective = next_objective([layout[0] for layout in layouts], sector_states)
+            active_sector_id = objective[0] if objective else None
             if outcome == "awakening":
                 pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
                 if pt is not None:
@@ -1318,7 +1318,7 @@ class ModernGLStoryRenderer:
                 part(side * 0.12, y - height / 2, 3.18, width, height, 0.045, ivory, glow=0.2)
                 y -= height
 
-    def _draw_claw_wall(self, ticks_s: float) -> None:
+    def _draw_claw_wall(self, ticks_s: float, *, shadow: bool) -> None:
         """A lamp-lit plaster wall with the swaying shadow the third witness fears."""
         self._draw_box(
             0.0, WALL_HEIGHT / 2, WALL_Z, WALL_WIDTH, WALL_HEIGHT, 0.3,
@@ -1327,7 +1327,7 @@ class ModernGLStoryRenderer:
         self._draw_box(
             0.0, WALL_HEIGHT + 0.15, WALL_Z, WALL_WIDTH + 0.5, 0.3, 0.6, (0.22, 0.07, 0.06, 1.0)
         )
-        for index, stroke in enumerate(claw_strokes(ticks_s)):
+        for index, stroke in enumerate(claw_strokes(ticks_s) if shadow else ()):
             # Each stroke sits a hair further out, so overlaps do not flicker.
             m = glm.translate(glm.mat4(1.0), glm.vec3(stroke.x, stroke.y, WALL_Z + 0.17 + index * 0.001))
             m = glm.rotate(m, stroke.angle, glm.vec3(0, 0, 1))
@@ -1619,15 +1619,15 @@ class ModernGLStoryRenderer:
         elif outcome == "climax_chase":
             target_label, target_pos = "PORTÓN VERDE", gate_pos
         elif outcome == "in_progress":
+            objective = next_objective([layout[0] for layout in layouts], sector_states)
             for sid, _, clue, _, witness in layouts:
-                st = sector_states.get(sid, "pending")
+                if objective is None or sid != objective[0]:
+                    continue
                 es_name = SECTOR_LABELS_ES.get(sid, sid.upper())
-                if st == "pending":
+                if objective[1] == "clue":
                     target_label, target_pos = f"Paso 1 de 2: busca la prueba en {es_name}", clue
-                    break
-                if st == "clue_found":
+                else:
                     target_label, target_pos = f"Paso 2 de 2: interroga al testigo de {es_name}", witness
-                    break
         if target_label is None or target_pos is None:
             return
         dx, dz = target_pos[0] - player_pos[0], target_pos[2] - player_pos[2]

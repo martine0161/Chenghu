@@ -7,9 +7,11 @@ import numpy as np
 import pygame
 import pytest
 from main import render_frame
+from modules.rendering.infrastructure import moderngl_renderer
 from modules.rendering.infrastructure.moderngl_renderer import MOON_LIGHT_DIR
 from modules.rendering.infrastructure.shaders import SCENE_VERT
 from modules.rendering.public import ModernGLStoryRenderer, load_glb_parts
+from modules.rumor.public import SectorId
 from session import GameSession
 from shared.clock import FakeClock
 
@@ -233,10 +235,10 @@ def test_the_reflection_is_lit_from_the_mirrored_camera(monkeypatch: pytest.Monk
         seen: dict[bool, tuple[float, ...]] = {}
         original = renderer._draw_claw_wall
 
-        def spy(ticks_s: float) -> None:
+        def spy(ticks_s: float, **kwargs) -> None:
             if not renderer._shadow_pass:
                 seen[renderer._reflection_pass] = renderer._scene_prog["u_cam_pos"].value
-            original(ticks_s)
+            original(ticks_s, **kwargs)
 
         monkeypatch.setattr(renderer, "_draw_claw_wall", spy)
 
@@ -289,5 +291,31 @@ def test_every_story_character_looks_different(monkeypatch: pytest.MonkeyPatch) 
 
         assert len(looks) == 4
         assert len(set(looks.values())) == 4
+    finally:
+        renderer.close()
+
+
+@pytest.mark.parametrize(("debunked", "casts_claw"), [(False, True), (True, False)])
+def test_the_claw_shadow_disappears_once_it_is_explained(
+    monkeypatch: pytest.MonkeyPatch, debunked: bool, casts_claw: bool
+) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        if debunked:
+            session._rumor.inspect_clue(SectorId.CONDEMNATION)
+            session._rumor.confront_witness(SectorId.CONDEMNATION, present_evidence=True)
+        calls: list[float] = []
+        original = moderngl_renderer.claw_strokes
+
+        def spy(ticks_s: float):
+            calls.append(ticks_s)
+            return original(ticks_s)
+
+        monkeypatch.setattr(moderngl_renderer, "claw_strokes", spy)
+
+        render_frame(renderer, session, paused=False)
+
+        assert bool(calls) is casts_claw
     finally:
         renderer.close()
