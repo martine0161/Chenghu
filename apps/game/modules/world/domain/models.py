@@ -6,15 +6,16 @@ import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from .crowd import (
+    Townsperson,
+    default_townsfolk,
+    nearest_townsperson,
+    speak,
+    step_townsfolk,
+)
+from .geometry import Vec3
 
-@dataclass(frozen=True)
-class Vec3:
-    x: float
-    y: float
-    z: float
-
-    def distance_xz(self, other: Vec3) -> float:
-        return math.hypot(self.x - other.x, self.z - other.z)
+BODY_DISTANCE = 0.8
 
 
 class TargetKind(StrEnum):
@@ -126,6 +127,7 @@ class WorldState:
     tiger: TigerEntity = field(default_factory=TigerEntity)
     layouts: list[SectorLayout] = field(default_factory=default_sector_layouts)
     walls: list[WallBox] = field(default_factory=default_walls)
+    townsfolk: list[Townsperson] = field(default_factory=default_townsfolk)
 
     def step_awakening(self, dt: float) -> None:
         self.awakening_elapsed += max(0.0, dt)
@@ -177,11 +179,48 @@ class WorldState:
         if not self._collides_with_walls(self.player.pos.x, nz):
             self.player.pos = Vec3(self.player.pos.x, self.player.pos.y, nz)
 
+        self._slide_around_people(dx, dz, step)
+
         moved = math.hypot(self.player.pos.x - old_x, self.player.pos.z - old_z)
         if moved > 1e-4:
             self.player.bob_phase += dt * (11.5 if sprint else 8.0)
             bob_y = 1.7 + 0.055 * math.sin(self.player.bob_phase)
             self.player.pos = Vec3(self.player.pos.x, bob_y, self.player.pos.z)
+
+    def _slide_around_people(self, dx: float, dz: float, step: float) -> None:
+        """Push the player out of anyone's body and let them slide past it."""
+        bodies = [self.friend_pos, *(layout.witness_pos for layout in self.layouts)]
+        bodies += [person.pos for person in self.townsfolk]
+        for body in bodies:
+            ox, oz = self.player.pos.x - body.x, self.player.pos.z - body.z
+            dist = math.hypot(ox, oz)
+            if dist >= BODY_DISTANCE:
+                continue
+            nx, nz = (ox / dist, oz / dist) if dist > 1e-6 else (-dx, -dz)
+            side = -1.0 if (-nz * dx + nx * dz) < -1e-6 else 1.0
+            sx = nx - nz * side * step / BODY_DISTANCE
+            sz = nz + nx * side * step / BODY_DISTANCE
+            length = math.hypot(sx, sz)
+            px = body.x + sx / length * BODY_DISTANCE
+            pz = body.z + sz / length * BODY_DISTANCE
+            if not self._collides_with_walls(px, pz):
+                self.player.pos = Vec3(px, self.player.pos.y, pz)
+
+    def step_crowd(self, dt: float, voices: int) -> None:
+        step_townsfolk(
+            self.townsfolk,
+            dt,
+            player_pos=self.player.pos,
+            voices=voices,
+            tiger_pos=self.tiger.pos if self.tiger.active else None,
+        )
+
+    def nearby_townsperson(self) -> Townsperson | None:
+        return nearest_townsperson(self.townsfolk, self.player.pos)
+
+    def talk_to_townsperson(self, voices: int) -> str | None:
+        person = self.nearby_townsperson()
+        return None if person is None else speak(person, voices)
 
     def _collides_with_walls(self, x: float, z: float) -> bool:
         r = self.player_radius

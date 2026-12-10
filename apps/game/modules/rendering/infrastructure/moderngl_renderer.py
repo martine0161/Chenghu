@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import itertools
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +14,7 @@ from PIL import Image
 from pyglm import glm
 
 from .glb_loader import load_glb_parts
-from .scenery import build_town
+from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
     MAX_BLOBS,
     SCENE_FRAG,
@@ -24,6 +23,7 @@ from .shaders import (
     SHADOW_VERT,
 )
 from .sky import SKY_FRAG, SKY_VERT
+from .views import TownspersonView
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
 GLB_DIR = ASSETS_DIR / "models" / "glb"
@@ -182,6 +182,14 @@ def _mat4_bytes(m: glm.mat4) -> bytes:
 
 
 SHADOW_SIZE = 2048
+CROWD_TINTS = (
+    (0.75, 0.85, 1.15, 1.0),
+    (1.15, 0.80, 0.70, 1.0),
+    (0.80, 1.05, 0.80, 1.0),
+    (1.10, 1.00, 0.70, 1.0),
+    (0.95, 0.75, 1.10, 1.0),
+    (0.70, 0.95, 1.00, 1.0),
+)
 BARREL_SPOTS = ((5.1, 8.2), (-4.9, -4.5), (4.8, -10.0), (-5.2, -16.8), (5.0, -17.5))
 MOON_LIGHT_DIR = (0.48, 0.74, 0.36)
 
@@ -334,6 +342,7 @@ class ModernGLStoryRenderer:
         self._mesh_stall = self._load_glb_model(
             GLB_DIR / "grab3d-fish-market-stall" / "fish-market-stall-light.glb",
             target_height=3.6,
+            detail_cell=0.025,
         )
         self._mesh_pagoda = self._load_glb_model(
             GLB_DIR / "polyfork-chinese-octagonal-pagoda-e8d7aa" / "chinese-octagonal-pagoda-e8d7aa.glb",
@@ -342,10 +351,12 @@ class ModernGLStoryRenderer:
         self._mesh_red_lantern = self._load_glb_model(
             GLB_DIR / "grab3d-paper-lantern-red" / "paper-lantern-red.glb",
             target_height=0.85,
+            detail_cell=0.045,
         )
         self._mesh_cart = self._load_glb_model(
             GLB_DIR / "grab3d-market-cart" / "market-cart.glb",
             target_height=2.1,
+            detail_cell=0.02,
         )
         self._mesh_lion = self._load_glb_model(
             GLB_DIR / "polyfork-guardian-lion-statue-5bde18" / "guardian-lion-statue-5bde18.glb",
@@ -356,6 +367,7 @@ class ModernGLStoryRenderer:
             / "blenderkit-083b1b60-53a9-4991-9263-24113d71f6ed"
             / "stylized-medieval-wooden-barrel_gltf.glb",
             target_height=0.95,
+            detail_cell=0.03,
         )
         self._mesh_lantern = self._load_glb_model(
             GLB_DIR
@@ -367,6 +379,17 @@ class ModernGLStoryRenderer:
             GLB_DIR / "grab3d-medieval-villager" / "medieval-villager-light.glb",
             target_height=1.85,
             detail_cell=0.016,
+        )
+        # Coarser copies for the crowd: they are many and rarely seen up close.
+        self._mesh_crowd_villager = self._load_glb_model(
+            GLB_DIR / "grab3d-medieval-villager" / "medieval-villager-light.glb",
+            target_height=1.74,
+            detail_cell=0.034,
+        )
+        self._mesh_crowd_judge = self._load_glb_model(
+            GLB_DIR / "grab3d-judge" / "judge-light.glb",
+            target_height=1.80,
+            detail_cell=0.034,
         )
         self._mesh_judge = self._load_glb_model(
             GLB_DIR / "grab3d-judge" / "judge-light.glb",
@@ -614,6 +637,7 @@ class ModernGLStoryRenderer:
         prompt_lines: list[str],
         active_dialogue_sector: str | None = None,
         has_nearby_target: bool = False,
+        townsfolk: Sequence[TownspersonView] = (),
     ) -> None:
         self._sync_cursor(started, outcome)
         ticks_s = pygame.time.get_ticks() * 0.001
@@ -773,6 +797,10 @@ class ModernGLStoryRenderer:
                 gesture=1.0 if outcome == "awakening" else 0.0,
             )
 
+            self._draw_townsfolk(
+                townsfolk, player_pos, proj, view, fear_vision, ticks_s, screen_markers
+            )
+
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
             active_sector_id = next(
                 (sid for sid, _, _, _, _ in layouts if sector_states.get(sid, "pending") in ("pending", "clue_found")),
@@ -839,7 +867,9 @@ class ModernGLStoryRenderer:
 
         self._render_shadow_map(player_pos, draw_world)
         self._fbo.use()
-        self._set_blobs(layouts, friend_pos, tiger_pos if tiger_stage >= 2 else None)
+        self._set_blobs(
+            layouts, friend_pos, tiger_pos if tiger_stage >= 2 else None, townsfolk
+        )
         draw_world()
 
         # GPU Floating Particles (night embers / dawn golden motes)
@@ -937,8 +967,10 @@ class ModernGLStoryRenderer:
         ],
         friend_pos: tuple[float, float, float],
         tiger_pos: tuple[float, float, float] | None,
+        townsfolk: Sequence[TownspersonView],
     ) -> None:
         blobs = [(friend_pos[0], friend_pos[2], 0.65)]
+        blobs += [(person.x, person.z, 0.6) for person in townsfolk]
         for _, _, clue, decoy, witness in layouts:
             blobs += [(witness[0], witness[2], 0.65), (clue[0], clue[2], 0.7), (decoy[0], decoy[2], 0.7)]
         blobs += [(x, z, 0.8) for x, z in BARREL_SPOTS]
@@ -950,6 +982,39 @@ class ModernGLStoryRenderer:
         blobs += [(0.0, 0.0, 1.0)] * (MAX_BLOBS - count)
         self._scene_prog["u_blobs"].value = blobs
         self._scene_prog["u_blob_count"].value = count
+
+    def _draw_townsfolk(
+        self,
+        townsfolk: Sequence[TownspersonView],
+        player_pos: tuple[float, float, float],
+        proj: glm.mat4,
+        view: glm.mat4,
+        fear_vision: bool,
+        ticks_s: float,
+        screen_markers: list[tuple[float, float, str, tuple[int, int, int]]],
+    ) -> None:
+        for idx, person in enumerate(townsfolk):
+            mesh = self._mesh_crowd_judge if person.variant else self._mesh_crowd_villager
+            self._draw_character(
+                person.x,
+                person.z,
+                face_pos=player_pos,
+                mesh=mesh,
+                height=1.80 if person.variant else 1.74,
+                tint=CROWD_TINTS[idx % len(CROWD_TINTS)],
+                aura=(0.95, 0.70, 0.30),
+                fear_vision=fear_vision,
+                ticks_s=ticks_s + idx * 0.77,
+                walk=person.walk,
+                phase=person.phase,
+                gesture=person.gesture,
+                heading=person.heading,
+            )
+            near = math.hypot(person.x - player_pos[0], person.z - player_pos[2]) < 12.0
+            if person.speech and near and not self._shadow_pass:
+                pt = self._project_to_screen(proj, view, (person.x, 2.25, person.z))
+                if pt is not None:
+                    screen_markers.append((pt[0], pt[1], person.speech, (240, 232, 205)))
 
     def _draw_sky(
         self,
@@ -989,28 +1054,12 @@ class ModernGLStoryRenderer:
             self._emit(vao, identity)
 
     def _draw_lantern_garlands(self, ticks_s: float) -> None:
-        """Paper lanterns hanging from visible ropes tied to wooden poles."""
-        if not self._mesh_red_lantern:
+        """Paper lanterns swinging from the baked ropes."""
+        # Hanging lights cast no useful shadow and are expensive to draw twice.
+        if not self._mesh_red_lantern or self._shadow_pass:
             return
-        wood = (0.22, 0.14, 0.10, 1.0)
-        rope = (0.10, 0.07, 0.05, 1.0)
-        pole_x, pole_top = 5.4, 5.6
-        for row_z in (11.0, 3.0, -4.5, -11.0, -18.0, -22.5):
-            for side in (-pole_x, pole_x):
-                self._draw_box(side, pole_top * 0.5, row_z, 0.16, pole_top, 0.16, wood)
-            segments = 12
-            points = []
-            for i in range(segments + 1):
-                t = i / segments
-                x = -pole_x + 2.0 * pole_x * t
-                points.append((x, pole_top - 0.75 * (1.0 - (2.0 * t - 1.0) ** 2)))
-            for (x0, y0), (x1, y1) in itertools.pairwise(points):
-                m = glm.translate(glm.mat4(1.0), glm.vec3((x0 + x1) * 0.5, (y0 + y1) * 0.5, row_z))
-                m = glm.rotate(m, math.atan2(y1 - y0, x1 - x0), glm.vec3(0, 0, 1))
-                m = glm.scale(m, glm.vec3(math.hypot(x1 - x0, y1 - y0), 0.035, 0.035))
-                self._draw_box_matrix(m, rope)
-            for idx in (2, 4, 6, 8, 10):
-                x, y = points[idx]
+        for row_z in GARLAND_ROWS:
+            for x, y in rope_points()[2:-2:2]:
                 swing = math.sin(ticks_s * 1.7 + row_z + x) * 0.09
                 m = glm.translate(glm.mat4(1.0), glm.vec3(x, y, row_z))
                 m = glm.rotate(m, swing, glm.vec3(0, 0, 1))

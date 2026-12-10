@@ -1,4 +1,4 @@
-"""Composition Root and interactive PyGame + PyOpenGL Story Mode loop."""
+"""Composition Root and interactive PyGame + ModernGL Story Mode loop."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ if _REPO_ROOT not in sys.path:
 import pygame
 from modules.archive.public import HttpApiArchiveAdapter, LocalJsonArchiveAdapter
 from modules.audio.public import PygameAudioAdapter
-from modules.rendering.public import ModernGLStoryRenderer
+from modules.rendering.public import ModernGLStoryRenderer, TownspersonView
 from session import GameSession
 from shared.clock import SystemClock
 
@@ -118,6 +118,19 @@ def run_game() -> None:
                 prompt_lines=session.prompt_lines(),
                 active_dialogue_sector=active_dlg,
                 has_nearby_target=session.nearest_target() is not None,
+                townsfolk=[
+                    TownspersonView(
+                        x=p.pos.x,
+                        z=p.pos.z,
+                        heading=p.heading,
+                        walk=p.walk,
+                        phase=p.phase,
+                        gesture=p.gesture,
+                        variant=p.variant,
+                        speech=p.speech,
+                    )
+                    for p in world_snap.townsfolk
+                ],
             )
             fps_clock.tick(60)
     finally:

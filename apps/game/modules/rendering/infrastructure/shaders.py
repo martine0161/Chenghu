@@ -37,7 +37,7 @@ void apply_rig(inout vec3 p, inout vec3 n) {
         float swing = -side * sin(u_phase) * 0.55 * u_walk
             + sin(u_anim_time * 1.6 + side) * 0.035;
         if (side > 0.0) {
-            swing -= u_gesture * (1.15 + 0.30 * sin(u_anim_time * 6.5));
+            swing -= u_gesture * (0.80 + 0.22 * sin(u_anim_time * 6.5));
         }
         mat3 r = rot_x(swing * arm) * rot_z(drop * arm);
         p = shoulder + r * (p - shoulder);
@@ -77,7 +77,8 @@ void main() {
     apply_rig(p, n);
     vec4 wp = u_model * vec4(p, 1.0);
     v_world_pos = wp.xyz;
-    v_normal = normalize(mat3(transpose(inverse(u_model))) * n);
+    // Models are only scaled uniformly, so the model matrix also transforms normals.
+    v_normal = normalize(mat3(u_model) * n);
     v_uv = in_uv;
     gl_Position = u_proj * u_view * wp;
 }

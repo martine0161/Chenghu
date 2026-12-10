@@ -135,6 +135,13 @@ class GameSession:
             return
 
         snap = self._rumor.update()
+        if snap.outcome in (
+            GameOutcome.AWAKENING,
+            GameOutcome.IN_PROGRESS,
+            GameOutcome.CLIMAX_CHASE,
+        ):
+            self._world.step_crowd(dt, snap.belief_voices)
+
         if snap.outcome == GameOutcome.AWAKENING:
             self._world.step_awakening(dt)
             self._world.look(dyaw, dpitch)
@@ -194,6 +201,10 @@ class GameSession:
 
         target = self.nearest_target()
         if target is None or target.sector_id is None:
+            line = self._world.talk_to_townsperson(snap.belief_voices)
+            if line is not None:
+                self._audio.play_cue("townsfolk_talk")
+                self.status_banner = f'Vecino: "{line}"'
             return
 
         sector_id = SectorId(target.sector_id)
@@ -284,6 +295,8 @@ class GameSession:
                 TargetKind.WITNESS: "Hablar con TESTIGO",
             }
             return [f"Pulsa [E] para: {labels.get(target.kind, 'Interactuar')}", self.status_banner]
+        if self._world.has_townsperson_nearby():
+            return ["Pulsa [E] para: Escuchar al vecino", self.status_banner]
         return [self.status_banner]
 
     def snapshots(self) -> tuple[RumorSnapshot, WorldSnapshot]:

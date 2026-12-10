@@ -1,0 +1,160 @@
+"""Pure behaviour of the market townsfolk: strolling, gossiping, reacting and fleeing."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from .geometry import Vec3
+
+NOTICE_RADIUS = 1.9
+TALK_RADIUS = 2.8
+FLEE_SPEED = 3.6
+SPEECH_SECONDS = 4.5
+STREET_HALF_X = 8.8
+STREET_MIN_Z, STREET_MAX_Z = -25.0, 23.0
+
+# What people say, indexed by how many voices the rumor already has.
+LINES: dict[int, tuple[str, ...]] = {
+    1: (
+        "Dicen que alguien vio algo... yo solo vine por fideos.",
+        "¿Un tigre? ¿En pleno mercado? Qué ocurrencia.",
+        "Mi vecina lo escuchó de un primo del mercader.",
+        "Si lo repiten mucho, hasta yo me lo voy a creer.",
+        "¿Tú lo viste? Porque nadie que conozca lo vio.",
+        "Pregunta en el puesto de sedas, allí empezó todo.",
+    ),
+    2: (
+        "¡Ya son dos los que juran haberlo visto!",
+        "Voy a cerrar el puesto antes de que sea tarde.",
+        "No salgas solo. Vi una sombra junto a la pagoda.",
+        "Antes no lo creía... ahora no estoy tan segura.",
+        "Si dos lo dicen, algo habrá, ¿no?",
+        "Alguien tiene que comprobarlo con sus propios ojos.",
+    ),
+    3: (
+        "¡EL TIGRE! ¡CORRE!",
+        "¡Es real! ¡Todos lo dijimos y es real!",
+        "¡Al portón, al portón!",
+    ),
+}
+
+
+@dataclass
+class Townsperson:
+    ident: int
+    pos: Vec3
+    route: tuple[tuple[float, float], ...]
+    speed: float = 1.1
+    variant: int = 0
+    chats: bool = False
+    heading: float = 0.0
+    walk: float = 0.0
+    phase: float = 0.0
+    gesture: float = 0.0
+    speech: str | None = None
+    speech_left: float = 0.0
+    next_stop: int = 0
+    lines_said: int = 0
+    clock: float = 0.0
+
+    def face(self, x: float, z: float) -> None:
+        dx, dz = x - self.pos.x, z - self.pos.z
+        if abs(dx) + abs(dz) > 1e-6:
+            self.heading = math.atan2(dx, dz)
+
+    def advance(self, dx: float, dz: float, speed: float, dt: float) -> None:
+        length = math.hypot(dx, dz)
+        if length < 1e-6:
+            return
+        step = speed * dt
+        nx = max(-STREET_HALF_X, min(STREET_HALF_X, self.pos.x + dx / length * step))
+        nz = max(STREET_MIN_Z, min(STREET_MAX_Z, self.pos.z + dz / length * step))
+        self.heading = math.atan2(dx, dz)
+        self.pos = Vec3(nx, 0.0, nz)
+        self.walk = 1.0
+        self.phase += step * 4.6
+
+
+def _walker(ident: int, variant: int, speed: float, *route: tuple[float, float]) -> Townsperson:
+    x, z = route[0]
+    return Townsperson(ident, Vec3(x, 0.0, z), route, speed=speed, variant=variant, next_stop=1)
+
+
+def _chatter(ident: int, variant: int, pos: tuple[float, float], partner: tuple[float, float]) -> Townsperson:
+    person = Townsperson(ident, Vec3(pos[0], 0.0, pos[1]), (partner,), variant=variant, chats=True)
+    person.face(*partner)
+    person.clock = ident * 1.9
+    return person
+
+
+def default_townsfolk() -> list[Townsperson]:
+    """Walkers use the lanes behind the stalls and the sides of the street."""
+    return [
+        _walker(0, 0, 1.0, (2.4, 14.0), (2.4, 1.0), (3.0, -11.0), (2.4, 1.0)),
+        _walker(1, 1, 0.8, (-2.4, -12.0), (-2.4, 2.0), (-2.8, 14.0), (-2.4, 2.0)),
+        _walker(2, 0, 1.3, (8.4, 18.0), (8.4, -22.0)),
+        _walker(3, 1, 1.1, (-8.4, -20.0), (-8.4, 20.0)),
+        _walker(4, 0, 0.9, (-2.0, -23.0), (2.0, -23.0), (2.0, -16.0), (-2.0, -16.0)),
+        _chatter(5, 0, (-3.9, 14.2), (-2.9, 13.5)),
+        _chatter(6, 1, (-2.9, 13.5), (-3.9, 14.2)),
+        _chatter(7, 1, (3.6, 1.8), (3.0, 2.8)),
+        _chatter(8, 0, (3.0, 2.8), (3.6, 1.8)),
+        _chatter(9, 0, (-3.4, -11.2), (-2.4, -10.6)),
+        _chatter(10, 1, (-2.4, -10.6), (-3.4, -11.2)),
+    ]
+
+
+def step_townsfolk(
+    people: list[Townsperson],
+    dt: float,
+    *,
+    player_pos: Vec3,
+    voices: int,
+    tiger_pos: Vec3 | None,
+) -> None:
+    if dt <= 0:
+        return
+    for person in people:
+        person.clock += dt
+        person.speech_left = max(0.0, person.speech_left - dt)
+        if person.speech_left == 0.0:
+            person.speech = None
+        person.walk = 0.0
+        person.gesture = 0.0
+
+        if tiger_pos is not None:
+            person.gesture = 1.0
+            away_x = person.pos.x - tiger_pos.x
+            away_z = person.pos.z - tiger_pos.z
+            # Run from the beast, drifting towards the exit gate (+Z).
+            person.advance(away_x * 0.35, abs(away_z) + 2.0 if away_z >= 0 else away_z, FLEE_SPEED, dt)
+        elif person.pos.distance_xz(player_pos) <= NOTICE_RADIUS:
+            person.face(player_pos.x, player_pos.z)
+            person.gesture = 0.8 if person.speech else 0.0
+        elif person.chats:
+            person.face(*person.route[0])
+            # Partners take turns talking.
+            person.gesture = max(0.05, math.sin(person.clock * 1.4))
+        else:
+            tx, tz = person.route[person.next_stop]
+            dx, dz = tx - person.pos.x, tz - person.pos.z
+            if math.hypot(dx, dz) < 0.25:
+                person.next_stop = (person.next_stop + 1) % len(person.route)
+            else:
+                nervous = 1.7 if voices >= 2 else 1.0
+                person.advance(dx, dz, person.speed * nervous, dt)
+
+
+def nearest_townsperson(people: list[Townsperson], pos: Vec3) -> Townsperson | None:
+    near = [p for p in people if p.pos.distance_xz(pos) <= TALK_RADIUS]
+    return min(near, key=lambda p: p.pos.distance_xz(pos), default=None)
+
+
+def speak(person: Townsperson, voices: int) -> str:
+    lines = LINES[max(1, min(3, voices))]
+    line = lines[(person.ident + person.lines_said) % len(lines)]
+    person.lines_said += 1
+    person.speech = line
+    person.speech_left = SPEECH_SECONDS
+    return line

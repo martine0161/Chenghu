@@ -6,6 +6,7 @@ shares its material, so the whole town costs a handful of draw calls.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -172,6 +173,29 @@ def _paifang(b: SceneryBuilder, z: float) -> None:
     b.box(ROOF_TRIM, (0.0, 6.85, z), (3.6, 0.24, 0.40))
 
 
+GARLAND_ROWS = (11.0, 3.0, -4.5, -11.0, -18.0, -22.5)
+POLE_X, POLE_TOP, ROPE_SAG = 5.4, 5.6, 0.75
+
+
+def rope_points(segments: int = 12) -> list[tuple[float, float]]:
+    """(x, y) samples of the sagging rope between two poles."""
+    points = []
+    for i in range(segments + 1):
+        t = i / segments
+        y = POLE_TOP - ROPE_SAG * (1.0 - (2.0 * t - 1.0) ** 2)
+        points.append((-POLE_X + 2.0 * POLE_X * t, y))
+    return points
+
+
+def _garland_support(b: SceneryBuilder, z: float) -> None:
+    for side in (-POLE_X, POLE_X):
+        b.box(DARK_WOOD, (side, POLE_TOP * 0.5, z), (0.16, POLE_TOP, 0.16))
+    for (x0, y0), (x1, y1) in itertools.pairwise(rope_points()):
+        center = ((x0 + x1) * 0.5, (y0 + y1) * 0.5, z)
+        size = (math.hypot(x1 - x0, y1 - y0), 0.035, 0.035)
+        b.box(DARK_WOOD, center, size, roll=math.atan2(y1 - y0, x1 - x0))
+
+
 def build_town(seed: int = 7) -> list[tuple[Material, np.ndarray]]:
     """Street facades on both sides, closing walls, a back skyline and three gates."""
     rng = np.random.default_rng(seed)
@@ -211,4 +235,6 @@ def build_town(seed: int = 7) -> list[tuple[Material, np.ndarray]]:
 
     for gate_z in (15.5, -1.0, -14.5):
         _paifang(b, gate_z)
+    for row_z in GARLAND_ROWS:
+        _garland_support(b, row_z)
     return b.batches()
