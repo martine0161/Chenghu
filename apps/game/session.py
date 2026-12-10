@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from modules.archive.public import MatchArchivePort
 from modules.audio.public import AudioPort, NullAudioAdapter
 from modules.rumor.public import (
+    INTERROGATIONS,
+    SILENCE_REACTION,
+    Answer,
     BeliefEscalated,
     GameOutcome,
     MatchEnded,
@@ -24,17 +27,28 @@ from shared.events import EventBus
 
 from packages.contracts import EndingType, MatchResultCreate
 
+QUESTION_SEC = 15.0
+FLASH_SEC = 1.8
+ENDINGS = (
+    GameOutcome.VICTORY_FULL,
+    GameOutcome.VICTORY_BITTER,
+    GameOutcome.DEFEAT_CAUGHT,
+    GameOutcome.DEFEAT_TIMEOUT,
+)
+
 
 @dataclass
 class ActiveDialogue:
+    """One question on screen. Wrong answers disappear once chosen."""
+
     sector_id: SectorId
-    sector_name: str
-    aura_label: str
-    witness_claim: str
-    option_1_text: str
-    option_2_text: str
-    has_clue: bool
-    truth_option: int = 1
+    speaker: str
+    step: int
+    step_label: str
+    witness_line: str
+    answers: list[Answer]
+    deadline: float
+    reaction: str = ""
 
 
 class GameSession:
@@ -57,10 +71,14 @@ class GameSession:
         self._audio: AudioPort = audio or NullAudioAdapter()
         self._archive: MatchArchivePort | None = archive
         self.started = started
-        # Without an RNG the truthful answer is always option 1 (deterministic tests).
+        # Without an RNG the answers keep the script order (deterministic tests).
         self._rng = rng
         self.active_dialogue: ActiveDialogue | None = None
         self._announced_sectors: set[SectorId] = set()
+        self.mistakes: list[str] = []
+        self._mistake_cause = ""
+        self._escaped = False
+        self._flash: tuple[str, float] | None = None
         self.status_banner: str = (
             'Amigo: "¿Qué haces tirado? ¿Un tigre?" — Pulsa [E] para levantarte y entrar al mercado.'
         )
@@ -86,17 +104,12 @@ class GameSession:
         self._world.stand_up()
         self._audio.play_cue("guide_start")
         self.status_banner = (
-            "Avanza al Puesto de Sedas. Pulsa [F] (Vista del Miedo) para hallar la prueba [E]."
+            "Ve al Puesto de Sedas. Pulsa [F] y la prueba verdadera brillará."
         )
 
     @property
     def is_over(self) -> bool:
-        return self._rumor.snapshot().outcome in (
-            GameOutcome.VICTORY_FULL,
-            GameOutcome.VICTORY_BITTER,
-            GameOutcome.DEFEAT_CAUGHT,
-            GameOutcome.DEFEAT_TIMEOUT,
-        )
+        return self._rumor.snapshot().outcome in ENDINGS
 
     def toggle_fear_vision(self) -> None:
         if not self.started:
@@ -105,13 +118,16 @@ class GameSession:
         self._audio.play_cue("fear_vision_on" if enabled else "fear_vision_off")
 
     def _on_belief_escalated(self, event: BeliefEscalated) -> None:
+        self.mistakes.append(self._mistake_cause or "pasaron 2 minutos sin desmentir a nadie")
+        self._mistake_cause = ""
         self._world.set_tiger_stage(event.voices)
         self._audio.set_tension(event.voices)
         if event.voices == 2:
+            # No warning on purpose: the red sky and the heartbeat speak for themselves.
             self._audio.play_cue("tiger_shadow")
-            self.status_banner = "¡2/3 VOCES! Una sombra de tigre ya acecha en el mercado..."
 
     def _on_sector_debunked(self, event: SectorDebunked) -> None:
+        self._flash = ("calm", self._clock.now())
         self._audio.play_cue(f"debunk_{event.sector_id}")
 
     def _on_tiger_materialized(self, _event: TigerMaterialized) -> None:
@@ -119,7 +135,8 @@ class GameSession:
         self._world.set_tiger_stage(3)
         self._audio.set_tension(3)
         self._audio.play_cue("tiger_roar")
-        self.status_banner = "¡3/3 VOCES! ¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE!"
+        self._flash = ("tiger", self._clock.now())
+        self.status_banner = ""
 
     def _on_match_ended(self, event: MatchEnded) -> None:
         self._audio.set_tension(1)
@@ -164,13 +181,13 @@ class GameSession:
             self._world.look(dyaw, dpitch)
             return
 
-        if snap.outcome in (
-            GameOutcome.VICTORY_FULL,
-            GameOutcome.VICTORY_BITTER,
-            GameOutcome.DEFEAT_CAUGHT,
-            GameOutcome.DEFEAT_TIMEOUT,
-        ):
+        if snap.outcome in ENDINGS:
+            self.active_dialogue = None
             return
+
+        if self.active_dialogue is not None and now >= self.active_dialogue.deadline:
+            self._answer_with_silence()
+            snap = self._rumor.snapshot()
 
         if self.active_dialogue is None:
             self._world.look(dyaw, dpitch)
@@ -186,6 +203,7 @@ class GameSession:
             if caught:
                 self._rumor.mark_caught_by_tiger()
             elif escaped:
+                self._escaped = True
                 self._rumor.mark_escaped_gate()
 
     def _stride(self) -> int:
@@ -222,13 +240,7 @@ class GameSession:
                 )
             return
 
-        if snap.outcome != GameOutcome.IN_PROGRESS:
-            return
-        if self.active_dialogue is not None:
-            # Without evidence both answers fail, so the player may walk away.
-            if not self.active_dialogue.has_clue:
-                self.active_dialogue = None
-                self.status_banner = "Busca la prueba con [F] y vuelve con el testigo."
+        if snap.outcome != GameOutcome.IN_PROGRESS or self.active_dialogue is not None:
             return
 
         target = self.nearest_target()
@@ -244,47 +256,103 @@ class GameSession:
         if target.kind == TargetKind.CLUE:
             self._rumor.inspect_clue(sector_id)
             self._audio.play_cue("clue_found")
-            self.status_banner = (
-                f"Examinaste: {sector.clue_text} -> Ahora confronta al testigo [E]."
-            )
+            self.status_banner = f"Encontraste: {sector.clue_text} Ahora habla con el testigo."
         elif target.kind == TargetKind.DECOY:
-            self.status_banner = f"Examinaste: {sector.decoy_text}"
+            self.status_banner = f"{sector.decoy_text} Esto no explica el rumor."
         elif target.kind == TargetKind.WITNESS:
-            has_clue = sector.state.value == "clue_found"
             if sector_id not in self._announced_sectors:
                 self._announced_sectors.add(sector_id)
                 self._audio.play_cue(f"witness_{sector_id.value}")
-            truth_option = 1 if self._rng is None else self._rng.choice((1, 2))
-            options = (sector.option_truth_text, sector.option_wrong_text)
-            if truth_option == 2:
-                options = options[::-1]
-            self.active_dialogue = ActiveDialogue(
-                sector_id=sector_id,
-                sector_name=sector.name,
-                aura_label=sector.aura_label,
-                witness_claim=sector.witness_claim,
-                option_1_text=options[0],
-                option_2_text=options[1],
-                has_clue=has_clue,
-                truth_option=truth_option,
-            )
+            if sector.state.value != "clue_found":
+                self.status_banner = (
+                    f'"{sector.witness_claim}" Antes de discutirlo, busca una prueba cerca.'
+                )
+                return
+            self._ask(sector_id, step=0)
+
+    def _ask(self, sector_id: SectorId, step: int) -> None:
+        interrogation = INTERROGATIONS[sector_id]
+        question = interrogation.questions[step]
+        answers = list(question.answers)
+        if self._rng is not None:
+            self._rng.shuffle(answers)
+        self.active_dialogue = ActiveDialogue(
+            sector_id=sector_id,
+            speaker=interrogation.speaker,
+            step=step,
+            step_label=question.step_label,
+            witness_line=question.witness_line,
+            answers=answers,
+            deadline=self._clock.now() + QUESTION_SEC,
+        )
 
     def choose_dialogue_option(self, option: int) -> None:
-        if not self.started or self.active_dialogue is None or option not in (1, 2):
+        dialogue = self.active_dialogue
+        if not self.started or dialogue is None or not 1 <= option <= len(dialogue.answers):
             return
-        dlg = self.active_dialogue
-        self.active_dialogue = None
-        if option == dlg.truth_option:
-            self._rumor.confront_witness(dlg.sector_id, present_evidence=True)
-            if self._rumor.sector_state(dlg.sector_id).value == "debunked":
-                self.status_banner = f"¡{dlg.sector_name} calmado! Avanza por la calle."
-            else:
-                self.status_banner = (
-                    "¡Acusaste sin prueba! El testigo entró en pánico y alimentó al Tigre."
-                )
+        answer = dialogue.answers[option - 1]
+        if not answer.correct:
+            dialogue.answers.remove(answer)
+            self._fail_question(dialogue, answer.reaction, "respondiste mal a")
+        elif dialogue.step == 0:
+            self._audio.play_cue("clue_found")
+            self._ask(dialogue.sector_id, step=1)
         else:
-            self._rumor.confront_witness(dlg.sector_id, present_evidence=False)
-            self.status_banner = "¡Seguiste la corriente al miedo! El Tigre tomó más forma."
+            self.active_dialogue = None
+            self.status_banner = f'{dialogue.speaker}: "{answer.reaction}"'
+            self._rumor.confront_witness(dialogue.sector_id, present_evidence=True)
+
+    def _answer_with_silence(self) -> None:
+        dialogue = self.active_dialogue
+        if dialogue is not None:
+            self._fail_question(dialogue, SILENCE_REACTION, "te quedaste callado ante")
+
+    def _fail_question(self, dialogue: ActiveDialogue, reaction: str, what: str) -> None:
+        dialogue.reaction = reaction
+        dialogue.deadline = self._clock.now() + QUESTION_SEC
+        speaker = dialogue.speaker[0].lower() + dialogue.speaker[1:]
+        self._mistake_cause = f"{what} {speaker}".replace(" a el ", " al ")
+        self._flash = ("error", self._clock.now())
+        self._audio.play_cue("rumor_grows")
+        self._rumor.make_mistake(self._mistake_cause)
+
+    def time_to_answer(self) -> float:
+        """Fraction of the answering time left, from 1.0 down to 0.0."""
+        if self.active_dialogue is None:
+            return 0.0
+        return max(0.0, min(1.0, (self.active_dialogue.deadline - self._clock.now()) / QUESTION_SEC))
+
+    def flash(self) -> tuple[str, float] | None:
+        """The latest big event ("calm", "error" or "tiger") and its fading strength."""
+        if self._flash is None:
+            return None
+        kind, since = self._flash
+        strength = 1.0 - (self._clock.now() - since) / FLASH_SEC
+        return (kind, strength) if strength > 0 else None
+
+    def ending_summary(self) -> list[str]:
+        """Why the match ended the way it did, in the player's words."""
+        snap = self._rumor.snapshot()
+        solved = f"{snap.debunked_count} de {snap.total_sectors}"
+        if snap.outcome == GameOutcome.VICTORY_FULL:
+            return ["GANASTE porque desmentiste a los 3 testigos sin equivocarte."]
+        if snap.outcome == GameOutcome.DEFEAT_TIMEOUT:
+            return [f"PERDISTE porque se acabaron los 5 minutos con {solved} rumores desmentidos."]
+        if snap.outcome == GameOutcome.VICTORY_BITTER:
+            first = (
+                f"GANASTE, a medias: escapaste del tigre y desmentiste {solved} rumores."
+                if self._escaped
+                else "GANASTE, a medias: desmentiste a los 3, pero el rumor alcanzó a crecer."
+            )
+        elif snap.outcome == GameOutcome.DEFEAT_CAUGHT:
+            first = (
+                "PERDISTE: sobreviviste, pero la mentira ganó. No desmentiste ningún rumor."
+                if self._escaped
+                else "PERDISTE porque el tigre te alcanzó."
+            )
+        else:
+            return []
+        return [first, *(f"El rumor creció porque {cause}." for cause in self.mistakes)]
 
     def nearest_target(self) -> InteractableTarget | None:
         snap = self._rumor.snapshot()
@@ -295,48 +363,27 @@ class GameSession:
         if not self.started:
             return []
         snap = self._rumor.snapshot()
-        if snap.outcome in (
-            GameOutcome.VICTORY_FULL,
-            GameOutcome.VICTORY_BITTER,
-            GameOutcome.DEFEAT_CAUGHT,
-            GameOutcome.DEFEAT_TIMEOUT,
-        ):
+        # The chase and the endings have their own screens.
+        if snap.outcome in (*ENDINGS, GameOutcome.CLIMAX_CHASE):
             return []
         if snap.outcome == GameOutcome.AWAKENING:
             if self._world.is_facing_friend():
                 return [
-                    'Amigo: "¡Ey! ¿Qué haces tirado? ¿Soñaste con un tigre?"',
-                    "Pulsa [E] para levantarte y activar tu Vista del Miedo.",
+                    'Amigo: "¡Ey! Dicen que hay un tigre. Nadie lo vio... pero ya todos lo repiten."',
+                    "Pulsa [E] para levantarte y averiguar la verdad.",
                 ]
             return [
-                "Gira la cámara hacia tu amigo frente a ti...",
-                "Míralo y pulsa [E] para levantarte.",
+                "Alguien te está hablando...",
+                "Mueve el mouse para mirar a tu amigo y pulsa [E].",
             ]
         if self.active_dialogue is not None:
-            clue_note = (
-                "(Pista examinada)"
-                if self.active_dialogue.has_clue
-                else "(Aún no examinaste la pista brillante con [F])"
-            )
-            lines = [
-                f"{self.active_dialogue.sector_name} | {self.active_dialogue.aura_label}",
-                f'"{self.active_dialogue.witness_claim}" {clue_note}',
-                f"[1] {self.active_dialogue.option_1_text}",
-                f"[2] {self.active_dialogue.option_2_text}",
-            ]
-            if not self.active_dialogue.has_clue:
-                lines.append("[E] Volver a investigar")
-            return lines
+            return []
         target = self.nearest_target()
         if target is not None:
-            labels = {
-                TargetKind.CLUE: "Inspeccionar OBJETO BRILLANTE",
-                TargetKind.DECOY: "Inspeccionar OBJETO PÁLIDO",
-                TargetKind.WITNESS: "Hablar con TESTIGO",
-            }
-            return [f"Pulsa [E] para: {labels.get(target.kind, 'Interactuar')}", self.status_banner]
+            action = "hablar con el testigo" if target.kind == TargetKind.WITNESS else "examinar el objeto"
+            return [f"Pulsa [E] para {action}", self.status_banner]
         if self._world.has_townsperson_nearby():
-            return ["Pulsa [E] para: Escuchar al vecino", self.status_banner]
+            return ["Pulsa [E] para escuchar al vecino", self.status_banner]
         return [self.status_banner]
 
     def snapshots(self) -> tuple[RumorSnapshot, WorldSnapshot]:

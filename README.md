@@ -41,7 +41,8 @@ npm run test:web
 | `W A S D` / `Shift` / mouse | Move, run, look |
 | `E` | Examine clues, confront witnesses, listen to townsfolk |
 | `F` or right click | Fear Vision |
-| `1` / `2` | Answer a witness |
+| `1` / `2` / `3` | Answer a witness (15 s per question) |
+| `A` / `D` | Dodge the tiger's pounce during the chase |
 | `Esc` | Pause (`Q` quits from the pause menu) |
 | `R` | Play again (from the pause or ending screen) |
 | `F1` | Show the graphics technique panel |

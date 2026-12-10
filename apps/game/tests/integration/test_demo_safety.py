@@ -17,27 +17,47 @@ def _open_dialogue(session: GameSession, index: int = 0) -> None:
     session.interact()
 
 
-def test_dialogue_without_the_clue_can_be_left_without_penalty() -> None:
-    session = GameSession(clock=FakeClock(), skip_awakening=True)
-    _open_dialogue(session)
-    assert "[E] Volver a investigar" in session.prompt_lines()
-
+def _examine_clue(session: GameSession, index: int = 0) -> None:
+    clue = session.snapshots()[1].layouts[index].clue_pos
+    session._world.teleport_player(Vec3(clue.x, 1.7, clue.z))
     session.interact()
+
+
+def test_talking_without_the_clue_never_punishes() -> None:
+    session = GameSession(clock=FakeClock(), skip_awakening=True)
+
+    _open_dialogue(session)
 
     assert session.active_dialogue is None
     assert session.snapshots()[0].belief_voices == 1
+    assert "busca una prueba" in session.status_banner
 
 
-def test_dialogue_with_the_clue_still_needs_an_answer() -> None:
-    session = GameSession(clock=FakeClock(), skip_awakening=True)
-    clue = session.snapshots()[1].layouts[0].clue_pos
-    session._world.teleport_player(Vec3(clue.x, 1.7, clue.z))
-    session.interact()
+def test_silence_counts_as_a_mistake() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+    _examine_clue(session)
     _open_dialogue(session)
 
-    session.interact()
+    clock.advance(15.1)
+    session.step()
+
+    assert session.snapshots()[0].belief_voices == 2
+    assert session.active_dialogue is not None
+    assert session.active_dialogue.reaction
+
+
+def test_a_mistake_removes_that_answer_without_any_warning_text() -> None:
+    session = GameSession(clock=FakeClock(), skip_awakening=True)
+    _examine_clue(session)
+    _open_dialogue(session)
+    banner = session.status_banner
+
+    session.choose_dialogue_option(2)
 
     assert session.active_dialogue is not None
+    assert len(session.active_dialogue.answers) == 2
+    assert session.status_banner == banner
 
 
 @pytest.mark.parametrize(

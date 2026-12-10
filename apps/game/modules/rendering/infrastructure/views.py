@@ -15,3 +15,28 @@ class TownspersonView:
     gesture: float
     variant: int
     speech: str | None = None
+
+
+@dataclass(frozen=True)
+class DialogueView:
+    speaker: str
+    step: int
+    step_label: str
+    witness_line: str
+    options: tuple[str, ...]
+    reaction: str
+    time_left: float
+
+
+@dataclass(frozen=True)
+class HudView:
+    """Everything the overlay needs beyond the 3D scene."""
+
+    dialogue: DialogueView | None = None
+    flash_kind: str | None = None
+    flash_strength: float = 0.0
+    ending_lines: tuple[str, ...] = ()
+    stamina: float = 1.0
+    exhausted: bool = False
+    pouncing: bool = False
+    gate_opens_in: float = 0.0

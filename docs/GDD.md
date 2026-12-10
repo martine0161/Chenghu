@@ -23,14 +23,26 @@
 
 ## Core Rule & All Endings (Corner-to-Corner)
 
-In each of the 3 scenes, use **Fear Vision** to spot the real evidence (vs. a misleading decoy) before confronting the witness. Each scene has its own pair of objects (silk on a nail / foreigner's bag, clawed paw prints / cracked jar, pine branch before a flame / fallen spear), and the truthful answer appears in a random slot:
-- **Present real evidence** -> Witness calms down (+1 Scene Resolved; rumor stays flat).
-- **Wrong evidence / give in to fear** -> Witness panics (**+1 Tiger Voice**).
-- **Stalling** -> Every 120 seconds without progress the rumor gains a voice on its own.
+In each of the 3 scenes, use **Fear Vision** to spot the real evidence (vs. a misleading decoy) and examine it. Only then can the witness be questioned. Each scene has its own pair of objects (silk on a nail / foreigner's bag, clawed paw prints / cracked jar, pine branch before a flame / fallen spear).
+
+**Interrogation** — two questions per witness, three answers each, in random order, 15 seconds per question:
+
+1. *Doubt the story:* pick the question that separates what was seen from what was assumed.
+2. *Show what it was:* pick the explanation the evidence supports.
+
+The three answers share the same form and a similar length, so only their meaning tells them apart (enforced by `test_interrogation.py`).
+
+- **Both right** -> the witness calms down (+1 scene resolved).
+- **A wrong answer or silence** -> **+1 rumor voice**; that answer disappears and the conversation goes on. No warning is shown: the red sky and the heartbeat speak for themselves.
+- **Stalling** -> every 120 seconds without progress the rumor gains a voice on its own.
+
+**The chase** — at `3/3` voices (the second mistake) the tiger appears. The exit gate takes 8 seconds to open. The tiger can only catch the player by pouncing: it crouches, the screen flashes, and the player must step aside with `A`/`D`. Sprinting spends stamina.
 
 | Ending | Exact Condition | 3D & Audio | Final Message |
 |--------|-----------------|------------|---------------|
-| **Full Victory** | All 3 scenes resolved with `1/3` voices before 5:00 | Dawn light over the market | *"Lies die when someone dares to look at the facts."* |
-| **Bitter Victory** | All 3 scenes handled with `2/3` voices, or escaping through the gate during the chase | Dawn light, shadow tiger | *"You stopped the beast in time, yet a lie still took root."* |
-| **Defeat: Tiger Born** | Rumor reaches `3/3` and the tiger catches you | Red sky, crowd flees, the tiger charges | *"No one saw a tiger... until three voices pointed at it."* |
-| **Defeat: Timeout** | Timer hits `00:00` | Ending screen and voice-over | *"Silence also feeds the lie. You arrived too late."* |
+| **Full Victory** | All 3 witnesses calmed with `1/3` voices before 5:00 | Dawn light over the market | *"Lies die when someone dares to look at the facts."* |
+| **Bitter Victory** | All 3 calmed with `2/3` voices, or escaping the chase after calming at least one | Dawn light, shadow tiger | *"You stopped the beast in time, yet a lie still took root."* |
+| **Defeat: Tiger Born** | The tiger catches you, or you escape without having calmed anyone | Red sky, crowd flees, the tiger charges | *"No one saw a tiger... until three voices pointed at it."* |
+| **Defeat: Timeout** | Timer hits `00:00` (the chase is part of the 5 minutes) | Ending screen and voice-over | *"Silence also feeds the lie. You arrived too late."* |
+
+The ending screen also states why the match ended that way, mistake by mistake.

@@ -60,7 +60,7 @@ def test_session_awakening_requires_looking_at_friend() -> None:
     assert session.snapshots()[0].outcome == GameOutcome.IN_PROGRESS
 
 
-def test_session_proximity_callout_and_real_deduction_prompts() -> None:
+def test_session_proximity_callout_and_interact_prompt_do_not_give_clues_away() -> None:
     clock = FakeClock()
     audio = NullAudioAdapter()
     session = GameSession(clock=clock, skip_awakening=True, audio=audio)
@@ -72,16 +72,13 @@ def test_session_proximity_callout_and_real_deduction_prompts() -> None:
         session.step(forward=1.0)
     assert "witness_prejudice" in audio.cues_played
 
-    # Reach witness and verify real deduction options (not generic placeholder)
-    for _ in range(18):
-        clock.advance(0.1)
-        session.step(forward=1.0)
-    session.interact()
-    prompts = session.prompt_lines()
-    assert len(prompts) == 5  # without the clue the player is offered a way out
-    assert prompts[4] == "[E] Volver a investigar"
-    assert "seda naranja" in prompts[2].lower()
-    assert "especias" in prompts[3].lower()
+    layout = session.snapshots()[1].layouts[0]
+    prompts = []
+    for pos in (layout.clue_pos, layout.decoy_pos):
+        session._world.teleport_player(Vec3(pos.x, 1.7, pos.z))
+        prompts.append(session.prompt_lines()[0])
+    # The real clue and the decoy are announced with the very same words.
+    assert prompts[0] == prompts[1] == "Pulsa [E] para examinar el objeto"
 
 
 def _open_first_dialogue(session: GameSession) -> None:
@@ -95,18 +92,17 @@ def _open_first_dialogue(session: GameSession) -> None:
 
 def test_correct_answer_position_is_shuffled_and_still_resolves_the_scene() -> None:
     positions = set()
-    for seed in range(12):
+    for seed in range(30):
         session = GameSession(clock=FakeClock(), skip_awakening=True, rng=random.Random(seed))
         _open_first_dialogue(session)
-        dialogue = session.active_dialogue
-        assert dialogue is not None
-        truth = "Era tu propia seda naranja enganchada en el clavo"
-        lines = session.prompt_lines()
-        position = 1 if lines[2].endswith(truth) else 2
-        assert lines[position + 1] == f"[{position}] {truth}"
-        positions.add(position)
+        for _question in range(2):
+            dialogue = session.active_dialogue
+            assert dialogue is not None
+            position = next(i for i, a in enumerate(dialogue.answers, start=1) if a.correct)
+            positions.add(position)
+            session.choose_dialogue_option(position)
 
-        session.choose_dialogue_option(position)
         assert session.snapshots()[0].debunked_count == 1
+        assert session.snapshots()[0].belief_voices == 1
 
-    assert positions == {1, 2}
+    assert positions == {1, 2, 3}

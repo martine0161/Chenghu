@@ -94,7 +94,7 @@ def test_tiger_roars_before_charging_so_the_player_can_react() -> None:
     world.teleport_player(Vec3(witness.x, 1.7, witness.z + 1.0))
     world.set_tiger_stage(3)
 
-    for _ in range(25):  # 2.5 s standing still
+    for _ in range(14):  # 1.4 s standing still
         caught, _ = world.step_climax(dt=0.1)
         assert not caught
 
@@ -104,5 +104,6 @@ def test_running_north_anywhere_in_front_of_the_gate_escapes(x: float) -> None:
     world = WorldService()
     world.set_tiger_stage(3)
     world.teleport_player(Vec3(x, 1.7, world.snapshot().max_z))
+    world.snapshot().tiger.chase_elapsed_sec = 10.0  # the gate has opened
 
     assert world.step_climax(dt=0.1) == (False, True)

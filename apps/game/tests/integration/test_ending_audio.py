@@ -13,24 +13,24 @@ from shared.clock import FakeClock
 HEARTBEAT_CHANNEL = 1
 
 
-def _answer(session: GameSession, index: int, *, correctly: bool) -> None:
+def _answer(session: GameSession, index: int, *, with_a_mistake: bool = False) -> None:
     layout = session.snapshots()[1].layouts[index]
-    if correctly:
-        session._world.teleport_player(Vec3(layout.clue_pos.x, 1.7, layout.clue_pos.z))
-        session.interact()
+    session._world.teleport_player(Vec3(layout.clue_pos.x, 1.7, layout.clue_pos.z))
+    session.interact()
     session._world.teleport_player(Vec3(layout.witness_pos.x, 1.7, layout.witness_pos.z + 1.0))
     session.interact()
-    session.choose_dialogue_option(1 if correctly else 2)
+    for key in ([2] if with_a_mistake else []) + [1, 1]:
+        session.choose_dialogue_option(key)
 
 
 def test_ending_with_two_voices_calms_the_tension() -> None:
     audio = NullAudioAdapter()
     session = GameSession(clock=FakeClock(), skip_awakening=True, audio=audio)
-    _answer(session, 0, correctly=False)
+    _answer(session, 0, with_a_mistake=True)
     assert audio.tension == 2
 
-    _answer(session, 1, correctly=True)
-    _answer(session, 2, correctly=True)
+    _answer(session, 1)
+    _answer(session, 2)
 
     assert session.snapshots()[0].outcome == GameOutcome.VICTORY_BITTER
     assert audio.tension == 1
@@ -47,5 +47,35 @@ def test_calm_tension_silences_the_heartbeat_loop(monkeypatch: pytest.MonkeyPatc
         audio.set_tension(1)
 
         assert not pygame.mixer.Channel(HEARTBEAT_CHANNEL).get_busy()
+    finally:
+        pygame.mixer.quit()
+
+
+def test_synthesized_sounds_play_at_their_own_speed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(os.environ, "SDL_AUDIODRIVER", "dummy")
+    pygame.mixer.quit()
+    pygame.mixer.init(frequency=44100)  # what pygame.init() leaves behind
+    try:
+        PygameAudioAdapter()
+
+        assert pygame.mixer.get_init()[0] == 22050
+    finally:
+        pygame.mixer.quit()
+
+
+def test_the_ending_voice_waits_for_the_last_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(os.environ, "SDL_AUDIODRIVER", "dummy")
+    pygame.mixer.quit()
+    audio = PygameAudioAdapter()
+    try:
+        audio.play_cue("debunk_condemnation")
+        channel = pygame.mixer.Channel(2)
+        line = channel.get_sound()
+
+        audio.play_cue("ending_victory_full")
+
+        assert channel.get_sound() is not None
+        assert channel.get_sound().get_length() == line.get_length()
+        assert channel.get_queue() is not None
     finally:
         pygame.mixer.quit()

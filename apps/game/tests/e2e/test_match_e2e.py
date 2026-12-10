@@ -3,6 +3,7 @@
 import math
 
 from modules.rumor.public import GameOutcome
+from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
 
@@ -10,7 +11,7 @@ from shared.clock import FakeClock
 def _walk_to(session: GameSession, clock: FakeClock, target_x: float, target_z: float) -> None:
     for _ in range(180):
         _, world_snap = session.snapshots()
-        px, _, pz = world_snap.player.pos.x, world_snap.player.pos.y, world_snap.player.pos.z
+        px, pz = world_snap.player.pos.x, world_snap.player.pos.z
         dx, dz = target_x - px, target_z - pz
         if math.hypot(dx, dz) <= 1.5:
             return
@@ -18,6 +19,29 @@ def _walk_to(session: GameSession, clock: FakeClock, target_x: float, target_z: 
         dyaw = desired_yaw - world_snap.player.yaw_deg
         clock.advance(0.1)
         session.step(forward=1.0, dyaw=dyaw)
+
+
+def _interrogate(session: GameSession, clock: FakeClock, index: int, answers: list[int]) -> None:
+    """Examine the clue of a scene, talk to its witness and press the given keys."""
+    layout = session.snapshots()[1].layouts[index]
+    _walk_to(session, clock, layout.clue_pos.x, layout.clue_pos.z)
+    session.interact()
+    _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
+    session.interact()
+    for answer in answers:
+        session.choose_dialogue_option(answer)
+
+
+def _reach_open_gate(session: GameSession, clock: FakeClock) -> None:
+    world = session.snapshots()[1]
+    world.tiger.chase_elapsed_sec = 30.0
+    session._world.teleport_player(Vec3(world.gate_pos.x, 1.7, world.max_z))
+    clock.advance(0.1)
+    session.step()
+
+
+def _outcome(session: GameSession) -> GameOutcome:
+    return session.snapshots()[0].outcome
 
 
 def test_e2e_story_full_victory() -> None:
@@ -29,88 +53,91 @@ def test_e2e_story_full_victory() -> None:
     session.interact()  # Stand up from awakening
     session.toggle_fear_vision()
 
-    _, world_snap = session.snapshots()
-    for layout in world_snap.layouts:
-        _walk_to(session, clock, layout.clue_pos.x, layout.clue_pos.z)
-        session.interact()
-        _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
-        session.interact()
-        session.choose_dialogue_option(1)
+    for index in range(3):
+        _interrogate(session, clock, index, [1, 1])
 
-    assert session.snapshots()[0].outcome == GameOutcome.VICTORY_FULL
+    assert _outcome(session) == GameOutcome.VICTORY_FULL
+    assert session.ending_summary()[0].startswith("GANASTE")
 
 
-def test_e2e_story_bitter_victory() -> None:
+def test_e2e_one_mistake_gives_a_bitter_victory_that_names_it() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _, world_snap = session.snapshots()
 
-    # Fail scene 1 (panic -> 2/3), resolve scenes 2 & 3
-    _walk_to(session, clock, world_snap.layouts[0].witness_pos.x, world_snap.layouts[0].witness_pos.z)
-    session.interact()
-    session.choose_dialogue_option(2)
+    _interrogate(session, clock, 0, [2, 1, 1])  # one wrong answer, then recover
+    for index in (1, 2):
+        _interrogate(session, clock, index, [1, 1])
 
-    for layout in world_snap.layouts[1:]:
-        _walk_to(session, clock, layout.clue_pos.x, layout.clue_pos.z)
-        session.interact()
-        _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
-        session.interact()
-        session.choose_dialogue_option(1)
-
-    rumor_snap, _ = session.snapshots()
-    assert rumor_snap.belief_voices == 2
-    assert rumor_snap.outcome == GameOutcome.VICTORY_BITTER
+    assert session.snapshots()[0].belief_voices == 2
+    assert _outcome(session) == GameOutcome.VICTORY_BITTER
+    assert any("la vendedora de sedas" in line for line in session.ending_summary())
 
 
-def test_e2e_story_three_voices_defeat_caught() -> None:
+def test_e2e_second_mistake_releases_the_tiger_and_standing_still_is_death() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _, world_snap = session.snapshots()
 
-    for layout in world_snap.layouts[:2]:
-        _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
-        session.interact()
-        session.choose_dialogue_option(1)  # Without clue -> panic!
+    _interrogate(session, clock, 0, [2, 2])
 
-    assert session.snapshots()[0].outcome == GameOutcome.CLIMAX_CHASE
+    assert _outcome(session) == GameOutcome.CLIMAX_CHASE
+    assert session.active_dialogue is None
+    assert session.prompt_lines() == []
     for _ in range(150):
         clock.advance(0.1)
         session.step()
-        if session.snapshots()[0].outcome == GameOutcome.DEFEAT_CAUGHT:
-            break
 
-    assert session.snapshots()[0].outcome == GameOutcome.DEFEAT_CAUGHT
+    assert _outcome(session) == GameOutcome.DEFEAT_CAUGHT
+    assert session.ending_summary()[0] == "PERDISTE porque el tigre te alcanzó."
 
 
-def test_e2e_story_climax_escape_to_gate_yields_bitter_victory() -> None:
+def test_e2e_escaping_after_debunking_someone_is_a_bitter_victory() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _, world_snap = session.snapshots()
 
-    for layout in world_snap.layouts[:2]:
-        _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
-        session.interact()
-        session.choose_dialogue_option(2)  # Panic -> reaches 3/3 -> CLIMAX_CHASE
+    _interrogate(session, clock, 0, [1, 1])
+    _interrogate(session, clock, 1, [2, 2])
+    assert _outcome(session) == GameOutcome.CLIMAX_CHASE
+    _reach_open_gate(session, clock)
 
-    assert session.snapshots()[0].outcome == GameOutcome.CLIMAX_CHASE
-    _walk_to(session, clock, world_snap.gate_pos.x, world_snap.gate_pos.z)
-    assert session.snapshots()[0].outcome == GameOutcome.VICTORY_BITTER
+    assert _outcome(session) == GameOutcome.VICTORY_BITTER
+
+
+def test_e2e_escaping_without_debunking_anyone_is_a_defeat() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+
+    _interrogate(session, clock, 0, [2, 2])
+    _reach_open_gate(session, clock)
+
+    assert _outcome(session) == GameOutcome.DEFEAT_CAUGHT
+    assert "la mentira ganó" in session.ending_summary()[0]
 
 
 def test_e2e_story_timeout_at_300_seconds() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _, world_snap = session.snapshots()
 
-    # Debunk scene 1 at t=110s to reset stall timer, then let 300s expire
+    # Debunk scene 1 at t=110s to reset the stall timer, then let 300s expire
     clock.advance(110.0)
     session.step()
-    _walk_to(session, clock, world_snap.layouts[0].clue_pos.x, world_snap.layouts[0].clue_pos.z)
-    session.interact()
-    _walk_to(session, clock, world_snap.layouts[0].witness_pos.x, world_snap.layouts[0].witness_pos.z)
-    session.interact()
-    session.choose_dialogue_option(1)
-
+    _interrogate(session, clock, 0, [1, 1])
     clock.advance(200.0)
     session.step()
-    assert session.snapshots()[0].outcome == GameOutcome.DEFEAT_TIMEOUT
+
+    assert _outcome(session) == GameOutcome.DEFEAT_TIMEOUT
+    assert "5 minutos" in session.ending_summary()[0]
+
+
+def test_e2e_the_chase_never_pushes_the_match_past_five_minutes() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+    clock.advance(110.0)
+    session.step()
+    _interrogate(session, clock, 0, [1, 1])
+    clock.advance(110.0)  # a stall voice, and little time left
+    session.step()
+    clock.advance(290.0 - 110.0 - 110.0 - 10.0)
+    session.step()
+    _interrogate(session, clock, 1, [2])
+
+    assert session.snapshots()[0].climax_remaining_sec <= session.snapshots()[0].remaining_sec + 0.01
