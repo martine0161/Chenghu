@@ -86,9 +86,11 @@ out vec3 v_world_pos;
 out vec3 v_normal;
 out vec2 v_uv;
 out float v_height;
+out float v_reach;
 
 void main() {
     v_height = in_pos.y;
+    v_reach = abs(in_pos.x);
     vec3 p = in_pos;
     vec3 n = in_norm;
     apply_rig(p, n);
@@ -133,9 +135,11 @@ in vec3 v_world_pos;
 in vec3 v_normal;
 in vec2 v_uv;
 in float v_height;
-// Clothing dye: colour and strength, applied below the neck of a character.
+in float v_reach;
+// Clothing dye: colour and strength, applied below the neck and short of the hands.
 uniform vec4 u_dye;
 uniform float u_dye_top;
+uniform float u_dye_reach;
 
 uniform sampler2D u_tex;
 uniform int u_has_tex;
@@ -224,7 +228,7 @@ void main() {
     if (u_clip_floor == 1 && v_world_pos.y < -0.01) discard;
     vec4 tex_col = u_has_tex == 1 ? texture(u_tex, v_uv * u_uv_scale) : vec4(1.0);
     vec3 albedo = tex_col.rgb * u_base_color.rgb;
-    if (u_dye.a > 0.0 && v_height < u_dye_top) {
+    if (u_dye.a > 0.0 && v_height < u_dye_top && v_reach < u_dye_reach) {
         // Keep the folds of the texture, swap its colour.
         float shade = dot(albedo, vec3(0.299, 0.587, 0.114));
         albedo = mix(albedo, u_dye.rgb * (0.35 + 1.3 * shade), u_dye.a);
