@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +14,8 @@ from PIL import Image
 from pyglm import glm
 
 from .glb_loader import load_glb_parts
+from .scenery import build_town
+from .sky import SKY_FRAG, SKY_VERT
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
 GLB_DIR = ASSETS_DIR / "models" / "glb"
@@ -340,6 +343,8 @@ class ModernGLStoryRenderer:
         self._post_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=POST_FRAG)
         self._hud_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=HUD_FRAG)
 
+        self._sky_prog = self.ctx.program(vertex_shader=SKY_VERT, fragment_shader=SKY_FRAG)
+
         # Offscreen FBO for Bloom / Fear Vision / Vignette / Dizzy post-processing
         self._fbo_color = self.ctx.texture((width, height), 4, dtype="f2")
         self._fbo_color.filter = (moderngl.LINEAR, moderngl.LINEAR)
@@ -353,10 +358,17 @@ class ModernGLStoryRenderer:
         q_vbo = self.ctx.buffer(quad.tobytes())
         self._post_vao = self.ctx.vertex_array(self._post_prog, [(q_vbo, "2f 2f", "in_pos", "in_uv")])
         self._hud_vao = self.ctx.vertex_array(self._hud_prog, [(q_vbo, "2f 2f", "in_pos", "in_uv")])
+        self._sky_vao = self.ctx.vertex_array(
+            self._sky_prog, [(q_vbo, "2f 8x", "in_pos")]
+        )
 
         # Base geometry VAOs
         self._unit_box = self._upload_raw_verts(_make_box_vertices(1.0, 1.0, 1.0))
-        self._ground_plane = self._upload_raw_verts(_make_plane_vertices(22.0, 58.0))
+        self._ground_plane = self._upload_raw_verts(_make_plane_vertices(240.0, 240.0))
+
+        self._town = [
+            (material, self._upload_raw_verts(verts)) for material, verts in build_town()
+        ]
 
         # GPU particle buffer (220 floating night embers / sunrise motes)
         rng = np.random.default_rng(42)
@@ -390,19 +402,9 @@ class ModernGLStoryRenderer:
             GLB_DIR / "grab3d-fish-market-stall" / "fish-market-stall-light.glb",
             target_height=3.6,
         )
-        self._mesh_house = self._load_glb_model(
-            GLB_DIR / "blenderkit-d0c4d779-5fbb-433d-80e0-c1a4a0e619b8" / "asian-house_gltf.glb",
-            target_height=7.4,
-        )
         self._mesh_pagoda = self._load_glb_model(
             GLB_DIR / "polyfork-chinese-octagonal-pagoda-e8d7aa" / "chinese-octagonal-pagoda-e8d7aa.glb",
             target_height=16.5,
-        )
-        self._mesh_arch = self._load_glb_model(
-            GLB_DIR
-            / "threedassets-feudal-japan-castle-town-town-gate-arch-e81d701e"
-            / "feudal-japan-castle-town-town-gate-arch-e81d701e.glb",
-            target_height=8.6,
         )
         self._mesh_red_lantern = self._load_glb_model(
             GLB_DIR / "grab3d-paper-lantern-red" / "paper-lantern-red.glb",
@@ -568,6 +570,22 @@ class ModernGLStoryRenderer:
     ) -> None:
         m = glm.translate(glm.mat4(1.0), glm.vec3(cx, cy, cz))
         m = glm.scale(m, glm.vec3(sx, sy, sz))
+        self._draw_box_matrix(
+            m, color, tex=tex, uv_scale=uv_scale, emissive=emissive,
+            rim_color=rim_color, rim_power=rim_power,
+        )
+
+    def _draw_box_matrix(
+        self,
+        m: glm.mat4,
+        color: tuple[float, float, float, float],
+        *,
+        tex: moderngl.Texture | None = None,
+        uv_scale: float = 1.0,
+        emissive: float = 0.0,
+        rim_color: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        rim_power: float = 0.0,
+    ) -> None:
         self._scene_prog["u_model"].write(_mat4_bytes(m))
         self._scene_prog["u_base_color"].value = color
         self._scene_prog["u_emissive"].value = emissive
@@ -628,29 +646,34 @@ class ModernGLStoryRenderer:
             fog_dens = 0.016
             amb_sky, amb_gnd = (0.65, 0.52, 0.40), (0.28, 0.22, 0.18)
             sun_col = (1.0, 0.82, 0.55)
+            zenith, moon_col, stars = (0.28, 0.38, 0.62), (1.0, 0.86, 0.55), 0.0
         elif fear_vision:
             fog_col = (0.05, 0.04, 0.16)
             fog_dens = 0.028
             amb_sky, amb_gnd = (0.20, 0.18, 0.42), (0.08, 0.06, 0.16)
             sun_col = (0.35, 0.45, 0.85)
+            zenith, moon_col, stars = (0.02, 0.01, 0.09), (0.55, 0.75, 1.0), 1.4
         elif belief_voices == 2:
             fog_col = (0.18, 0.04, 0.06)
             fog_dens = 0.045
             amb_sky, amb_gnd = (0.30, 0.12, 0.15), (0.12, 0.05, 0.06)
             sun_col = (0.55, 0.28, 0.30)
+            zenith, moon_col, stars = (0.05, 0.01, 0.04), (1.0, 0.45, 0.35), 0.45
         elif belief_voices >= 3:
             fog_col = (0.11, 0.01, 0.02)
             fog_dens = 0.062
             amb_sky, amb_gnd = (0.22, 0.05, 0.06), (0.08, 0.02, 0.02)
             sun_col = (0.65, 0.18, 0.15)
+            zenith, moon_col, stars = (0.02, 0.0, 0.01), (1.0, 0.18, 0.12), 0.15
         else:
-            fog_col = (0.04, 0.06, 0.13)
-            fog_dens = 0.028
-            amb_sky, amb_gnd = (0.22, 0.28, 0.45), (0.10, 0.10, 0.14)
-            sun_col = (0.42, 0.50, 0.72)
+            fog_col = (0.09, 0.12, 0.24)
+            fog_dens = 0.017
+            amb_sky, amb_gnd = (0.30, 0.36, 0.55), (0.14, 0.13, 0.17)
+            sun_col = (0.55, 0.64, 0.90)
+            zenith, moon_col, stars = (0.012, 0.018, 0.065), (0.95, 0.95, 0.88), 1.0
 
         # Camera matrices (matches WorldState yaw/pitch/roll)
-        proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 140.0)
+        proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 220.0)
         view = glm.mat4(1.0)
         view = glm.rotate(view, glm.radians(roll_deg), glm.vec3(0, 0, 1))
         view = glm.rotate(view, glm.radians(-pitch_deg), glm.vec3(1, 0, 0))
@@ -661,6 +684,7 @@ class ModernGLStoryRenderer:
         self._fbo.use()
         self.ctx.enable(moderngl.DEPTH_TEST)
         self.ctx.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
+        self._draw_sky(proj, view, fog_col, zenith, moon_col, stars, ticks_s)
 
         self._scene_prog["u_proj"].write(_mat4_bytes(proj))
         self._scene_prog["u_view"].write(_mat4_bytes(view))
@@ -685,12 +709,12 @@ class ModernGLStoryRenderer:
         self._scene_prog["u_light_col"].value = light_colors
 
         # Cobblestone ground
-        gm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, -1.0))
+        gm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, -0.01, -1.0))
         self._scene_prog["u_model"].write(_mat4_bytes(gm))
         self._scene_prog["u_base_color"].value = (0.76, 0.74, 0.78, 1.0)
         self._scene_prog["u_emissive"].value = 0.0
         self._scene_prog["u_rim_power"].value = 0.0
-        self._scene_prog["u_uv_scale"].value = 10.0
+        self._scene_prog["u_uv_scale"].value = 56.0
         if self._tex_street is not None:
             self._tex_street.use(0)
             self._scene_prog["u_has_tex"].value = 1
@@ -698,16 +722,7 @@ class ModernGLStoryRenderer:
             self._scene_prog["u_has_tex"].value = 0
         self._ground_plane.render(moderngl.TRIANGLES)
 
-        # Asian Houses lining both sides of the market street (replaces flat empty walls!)
-        if self._mesh_house:
-            for hz in (15.0, 3.0, -9.0, -21.0):
-                for side, rot in ((-14.2, 90.0), (14.2, -90.0)):
-                    hm = glm.translate(glm.mat4(1.0), glm.vec3(side, 0.0, hz))
-                    hm = glm.rotate(hm, glm.radians(rot), glm.vec3(0, 1, 0))
-                    self._draw_mesh_parts(self._mesh_house, hm, tint=(0.76, 0.72, 0.72, 1.0))
-        else:
-            self._draw_box(-9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
-            self._draw_box(9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
+        self._draw_town()
 
         # Towering Chinese Octagonal Pagoda at the far end of the Plaza
         if self._mesh_pagoda:
@@ -721,30 +736,14 @@ class ModernGLStoryRenderer:
                 rim_power=3.0,
             )
 
-        # Traditional Town Gate Arches framing the street + Guardian Lion Statues
-        if self._mesh_arch:
-            for az in (15.5, -1.0, -14.5):
-                am = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, az))
-                am = glm.scale(am, glm.vec3(1.45, 1.0, 1.0))
-                self._draw_mesh_parts(self._mesh_arch, am, tint=(0.85, 0.72, 0.65, 1.0))
+        # Guardian lions at the entrance
         if self._mesh_lion:
             for lx, lrot in ((-3.5, 25.0), (3.5, -25.0)):
                 lm = glm.translate(glm.mat4(1.0), glm.vec3(lx, 0.0, 16.0))
                 lm = glm.rotate(lm, glm.radians(lrot), glm.vec3(0, 1, 0))
                 self._draw_mesh_parts(self._mesh_lion, lm, tint=(0.78, 0.74, 0.68, 1.0))
 
-        # Overhead Red Chinese Paper Lantern garlands across the street
-        if self._mesh_red_lantern:
-            for gz_row in (13.0, 6.0, -1.5, -8.5, -15.5, -21.0):
-                for gx_off, gy_sag in ((-4.2, 4.9), (-1.6, 4.45), (1.6, 4.45), (4.2, 4.9)):
-                    sway = math.sin(ticks_s * 1.8 + gz_row + gx_off) * 0.08
-                    rlm = glm.translate(glm.mat4(1.0), glm.vec3(gx_off + sway, gy_sag, gz_row))
-                    self._draw_mesh_parts(
-                        self._mesh_red_lantern,
-                        rlm,
-                        tint=(1.0, 0.35, 0.22, 1.0),
-                        emissive=0.75,
-                    )
+        self._draw_lantern_garlands(ticks_s)
 
         # Market stalls (textured .glb stalls lining both sides of the night market)
         for idx, (cx, cz, sx, sz, h) in enumerate(walls):
@@ -909,6 +908,74 @@ class ModernGLStoryRenderer:
         sx = (ndc_x * 0.5 + 0.5) * self.width
         sy = (1.0 - (ndc_y * 0.5 + 0.5)) * self.height
         return (sx, sy)
+
+    def _draw_sky(
+        self,
+        proj: glm.mat4,
+        view: glm.mat4,
+        horizon: tuple[float, float, float],
+        zenith: tuple[float, float, float],
+        moon_col: tuple[float, float, float],
+        stars: float,
+        ticks_s: float,
+    ) -> None:
+        rotation_only = glm.mat4(glm.mat3(view))
+        self._sky_prog["u_inv_view_proj"].write(_mat4_bytes(glm.inverse(proj * rotation_only)))
+        self._sky_prog["u_horizon"].value = horizon
+        self._sky_prog["u_zenith"].value = zenith
+        self._sky_prog["u_moon_dir"].value = (0.22, 0.42, -0.88)
+        self._sky_prog["u_moon_col"].value = moon_col
+        self._sky_prog["u_stars"].value = stars
+        self._sky_prog["u_time"].value = ticks_s
+        self.ctx.disable(moderngl.DEPTH_TEST)
+        self._sky_vao.render(moderngl.TRIANGLES)
+        self.ctx.enable(moderngl.DEPTH_TEST)
+
+    def _draw_town(self) -> None:
+        """Static architecture: one draw call per material."""
+        identity = glm.mat4(1.0)
+        self._scene_prog["u_model"].write(_mat4_bytes(identity))
+        self._scene_prog["u_rim_power"].value = 0.0
+        self._scene_prog["u_uv_scale"].value = 1.0
+        textures = {"wall": self._tex_wall, "wood": self._tex_wood, "street": self._tex_street}
+        for material, vao in self._town:
+            texture = textures.get(material.texture) if material.texture else None
+            if texture is not None:
+                texture.use(0)
+            self._scene_prog["u_has_tex"].value = 0 if texture is None else 1
+            self._scene_prog["u_base_color"].value = (*material.color, 1.0)
+            self._scene_prog["u_emissive"].value = material.emissive
+            vao.render(moderngl.TRIANGLES)
+
+    def _draw_lantern_garlands(self, ticks_s: float) -> None:
+        """Paper lanterns hanging from visible ropes tied to wooden poles."""
+        if not self._mesh_red_lantern:
+            return
+        wood = (0.22, 0.14, 0.10, 1.0)
+        rope = (0.10, 0.07, 0.05, 1.0)
+        pole_x, pole_top = 5.4, 5.6
+        for row_z in (11.0, 3.0, -4.5, -11.0, -18.0, -22.5):
+            for side in (-pole_x, pole_x):
+                self._draw_box(side, pole_top * 0.5, row_z, 0.16, pole_top, 0.16, wood)
+            segments = 12
+            points = []
+            for i in range(segments + 1):
+                t = i / segments
+                x = -pole_x + 2.0 * pole_x * t
+                points.append((x, pole_top - 0.75 * (1.0 - (2.0 * t - 1.0) ** 2)))
+            for (x0, y0), (x1, y1) in itertools.pairwise(points):
+                m = glm.translate(glm.mat4(1.0), glm.vec3((x0 + x1) * 0.5, (y0 + y1) * 0.5, row_z))
+                m = glm.rotate(m, math.atan2(y1 - y0, x1 - x0), glm.vec3(0, 0, 1))
+                m = glm.scale(m, glm.vec3(math.hypot(x1 - x0, y1 - y0), 0.035, 0.035))
+                self._draw_box_matrix(m, rope)
+            for idx in (2, 4, 6, 8, 10):
+                x, y = points[idx]
+                swing = math.sin(ticks_s * 1.7 + row_z + x) * 0.09
+                m = glm.translate(glm.mat4(1.0), glm.vec3(x, y, row_z))
+                m = glm.rotate(m, swing, glm.vec3(0, 0, 1))
+                m = glm.translate(m, glm.vec3(0.0, -0.68, 0.0))
+                m = glm.scale(m, glm.vec3(0.78, 0.78, 0.78))
+                self._draw_mesh_parts(self._mesh_red_lantern, m, tint=(1.0, 0.35, 0.22, 1.0), emissive=0.85)
 
     def _draw_clue_prop(
         self,
