@@ -2,7 +2,8 @@
 
 import itertools
 
-from modules.world.public import TargetKind, WorldService
+import pytest
+from modules.world.public import TargetKind, Vec3, WorldService
 
 
 def test_player_clamped_within_guided_street_bounds() -> None:
@@ -85,3 +86,23 @@ def test_strafe_right_moves_positive_x_when_facing_negative_z() -> None:
 
     world.move(forward=0.0, strafe=-1.0, dt=0.5, sprint=True)
     assert world.snapshot().player.pos.x < start_x
+
+
+def test_tiger_roars_before_charging_so_the_player_can_react() -> None:
+    world = WorldService()
+    witness = world.snapshot().layouts[2].witness_pos
+    world.teleport_player(Vec3(witness.x, 1.7, witness.z + 1.0))
+    world.set_tiger_stage(3)
+
+    for _ in range(25):  # 2.5 s standing still
+        caught, _ = world.step_climax(dt=0.1)
+        assert not caught
+
+
+@pytest.mark.parametrize("x", [-3.0, 0.0, 3.0])
+def test_running_north_anywhere_in_front_of_the_gate_escapes(x: float) -> None:
+    world = WorldService()
+    world.set_tiger_stage(3)
+    world.teleport_player(Vec3(x, 1.7, world.snapshot().max_z))
+
+    assert world.step_climax(dt=0.1) == (False, True)

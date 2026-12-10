@@ -22,6 +22,21 @@ mat3 rot_z(float a) {
 
 void apply_rig(inout vec3 p, inout vec3 n) {
     if (u_rig == 0) return;
+    if (u_rig == 2) {
+        // Four-legged gallop: front and hind pairs swing in opposite phase.
+        float low = 1.0 - smoothstep(0.30, 0.55, p.y / u_height);
+        if (low > 0.001) {
+            bool front = p.z > 0.0;
+            float lag = (front ? 0.0 : 3.14159) + (p.x < 0.0 ? 0.0 : 0.6);
+            vec3 joint = vec3(p.x, 0.55 * u_height, front ? 0.32 * u_height : -0.38 * u_height);
+            // Only vertices near a leg swing, so the tail and head stay put.
+            float near_leg = 1.0 - smoothstep(0.30, 0.60, abs(p.z - joint.z) / u_height);
+            mat3 r = rot_x(sin(u_phase + lag) * 0.65 * u_walk * low * near_leg);
+            p = joint + r * (p - joint);
+            n = r * n;
+        }
+        return;
+    }
     float H = u_height;
     float h = p.y / H;
     float side = p.x < 0.0 ? -1.0 : 1.0;

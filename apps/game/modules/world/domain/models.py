@@ -16,6 +16,9 @@ from .crowd import (
 from .geometry import Vec3
 
 BODY_DISTANCE = 0.8
+TIGER_WINDUP_SEC = 2.0
+TIGER_SPAWN_GAP = 11.0
+GATE_HALF_WIDTH = 3.5
 
 
 class TargetKind(StrEnum):
@@ -107,6 +110,7 @@ class TigerEntity:
     stage: int = 1
     pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.0, -26.0))
     speed: float = 4.6
+    windup_sec: float = 0.0
 
     @property
     def active(self) -> bool:
@@ -243,10 +247,17 @@ class WorldState:
         if stage == 2:
             self.tiger.pos = Vec3(0.0, 0.0, -14.0)
         elif stage >= 3:
-            self.tiger.pos = Vec3(0.0, 0.0, -24.0)
+            # Born behind the player, never on top of them, and it roars before charging.
+            self.tiger.pos = Vec3(0.0, 0.0, min(-24.0, self.player.pos.z - TIGER_SPAWN_GAP))
+            self.tiger.windup_sec = TIGER_WINDUP_SEC
 
     def step_climax(self, dt: float) -> tuple[bool, bool]:
         if not self.tiger.active or dt <= 0:
+            return False, False
+        if self._reached_gate():
+            return False, True
+        if self.tiger.windup_sec > 0:
+            self.tiger.windup_sec -= dt
             return False, False
 
         dx = self.player.pos.x - self.tiger.pos.x
@@ -264,9 +275,12 @@ class WorldState:
 
         if self.player.pos.distance_xz(self.tiger.pos) <= 1.5:
             return True, False
-        if self.player.pos.distance_xz(self.gate_pos) <= 1.6:
-            return False, True
         return False, False
+
+    def _reached_gate(self) -> bool:
+        """The whole mouth of the gate counts, not just its exact centre."""
+        pos = self.player.pos
+        return pos.z >= self.max_z - 0.7 and abs(pos.x - self.gate_pos.x) <= GATE_HALF_WIDTH
 
     def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
         best: InteractableTarget | None = None

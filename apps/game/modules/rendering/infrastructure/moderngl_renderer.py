@@ -386,7 +386,7 @@ class ModernGLStoryRenderer:
         self._mesh_villager = self._load_glb_model(
             GLB_DIR / "grab3d-medieval-villager" / "medieval-villager-light.glb",
             target_height=1.85,
-            detail_cell=0.016,
+            detail_cell=0.010,
         )
         # Coarser copies for the crowd: they are many and rarely seen up close.
         self._mesh_crowd_villager = self._load_glb_model(
@@ -402,7 +402,7 @@ class ModernGLStoryRenderer:
         self._mesh_judge = self._load_glb_model(
             GLB_DIR / "grab3d-judge" / "judge-light.glb",
             target_height=1.92,
-            detail_cell=0.016,
+            detail_cell=0.010,
         )
 
         # Typography & illustrated UI assets
@@ -456,10 +456,11 @@ class ModernGLStoryRenderer:
         phase: float = 0.0,
         gesture: float = 0.0,
         time: float = 0.0,
+        quadruped: bool = False,
     ) -> None:
         for prog in (self._scene_prog, self._shadow_prog):
             values = {
-                "u_rig": 1 if enabled else 0,
+                "u_rig": (2 if quadruped else 1) if enabled else 0,
                 "u_height": height,
                 "u_walk": walk,
                 "u_phase": phase,
@@ -1204,6 +1205,9 @@ class ModernGLStoryRenderer:
                 )
             else:
                 pulse = 0.85 + 0.15 * math.sin(ticks_s * 8.0)
+                self._set_rig(
+                    enabled=True, quadruped=True, height=1.55, walk=1.0, phase=ticks_s * 14.0
+                )
                 self._draw_mesh_parts(
                     self._mesh_tiger,
                     tm,
@@ -1212,6 +1216,7 @@ class ModernGLStoryRenderer:
                     rim_color=(0.75, 0.18, 0.05),
                     rim_power=4.5,
                 )
+                self._set_rig(enabled=False)
         else:
             self._draw_box(tx, 1.0, tz, 1.4, 1.2, 2.2, (0.9, 0.35, 0.1, 1.0), emissive=0.3)
 
@@ -1264,7 +1269,9 @@ class ModernGLStoryRenderer:
                     pygame.draw.rect(pill, (10, 12, 22, 200), pill.get_rect(), border_radius=8)
                     pygame.draw.rect(pill, (*mcol, 190), pill.get_rect(), 1, border_radius=8)
                     pill.blit(ms, (8, 4))
-                    self._hud_surface.blit(pill, (int(mx - pad_w * 0.5), int(my - pad_h * 0.5)))
+                    # Keep labels below the top bar and the objective line.
+                    top = max(92, int(my - pad_h * 0.5))
+                    self._hud_surface.blit(pill, (int(mx - pad_w * 0.5), top))
 
             self._draw_top_bar(
                 belief_voices, remaining_sec, debunked_count, total_sectors, fear_vision
