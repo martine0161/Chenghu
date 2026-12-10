@@ -1,48 +1,113 @@
 # Game Design Document (GDD) — Chenghu
 
-- **Status:** Accepted (Story Mode — "Three People Make a Tiger")
-- **Genre:** 3D First-Person Narrative Tension / Investigation
-- **Platform:** Desktop (`pygame-ce` + `ModernGL` + `pygame.mixer` audio) with Web Portal (`apps/web`)
-- **Target Playtime:** 3:30 to 4:30 minutes (300 seconds hard cap)
+- **Status:** Accepted, matches the game on `main`
+- **Genre:** 3D first-person narrative investigation with a final chase
+- **Platform:** Desktop (`pygame-ce` + `ModernGL`), with an optional web portal (`apps/web`)
+- **Playtime:** 2 to 4 minutes for a first match; hard cap of 5:00, chase included
 
-## High Concept & Symbolic Meaning
+## High Concept
 
-**Chenghu** translates the proverb *"Three people make a tiger"* (*Sān rén chéng hǔ*) into a short-form 3D story about **lies, prejudice, and collective panic**. At the start, **no tiger exists**—only an unfounded rumor (`1/3` voices). As people repeat false accusations, their collective fear literally materializes into a 3D Tiger.
+**Chenghu** turns the proverb *"Three people make a tiger"* (*Sān rén chéng hǔ*,
+三人成虎) into a game. If one person says there is a tiger in the market, nobody
+believes it. If three say it, everybody does. Here the third voice also makes the
+tiger real.
 
-## Opening Hook (0:00 – 0:45)
+The player is the only one who checks facts.
 
-1. **The Awakening:** The camera starts low, blurred, and swaying outside the night market. A friend wakes you up (*"What are you doing lying here?"*) as you recall a nightmare of fleeing a tiger.
-2. **Fear Vision (`Right Click` / `F`):** Looking at your friend awakens your ability to see people's fear as a pulsing colored aura.
-3. **Explicit Rule:** A rumor has already started (`1/3` voices). You have 5 minutes to walk the market's 3 sequential scenes and stop the lie before 3 voices make the tiger real.
+## What the Player Is Told
 
-## Audio & Pacing
+The title screen (and the pause menu) states, in Spanish:
 
-- **Voiceovers + 1-Line Subtitles:** Spoken Spanish dialogue (`.mp3` via `pygame.mixer`) paired with concise subtitles keeps pacing natural (~4 minutes) without walls of text.
-- **Reactive Soundscape:** A procedural loop of market murmur, crickets and plucked strings; from `2/3` a heartbeat joins and speeds up at `3/3` while the market hushes.
-- **Living Market:** Townsfolk walk and gossip, stop when approached, say lines that match the rumor level (`E`) and flee once the tiger is real.
+| Heading | Content |
+|---------|---------|
+| La historia | A rumor says there is a tiger; nobody has seen it. The proverb, spelled out. |
+| Tu misión | Debunk 3 witnesses within 5 minutes: find the proof, then answer 2 questions. |
+| Ganas | Debunk all 3, or escape after debunking at least 1. |
+| Pierdes | Time runs out, or the rumor grows until it catches you. |
 
-## Core Rule & All Endings (Corner-to-Corner)
+During the match the HUD shows the clock, the number of witnesses debunked, a
+three-slot rumor meter and the current step (`Paso 1 de 2` find the proof,
+`Paso 2 de 2` question the witness) with a direction arrow and distance.
 
-In each of the 3 scenes, use **Fear Vision** to spot the real evidence (vs. a misleading decoy) and examine it. Only then can the witness be questioned. Each scene has its own pair of objects (silk on a nail / foreigner's bag, clawed paw prints / cracked jar, pine branch before a flame / fallen spear).
+## Flow
 
-**Interrogation** — two questions per witness, three answers each, in random order, 15 seconds per question:
+1. **Awakening.** The camera starts low and blurred. A friend speaks; the player
+   looks at them and presses `E`.
+2. **Three scenes** along the market:
 
-1. *Doubt the story:* pick the question that separates what was seen from what was assumed.
-2. *Show what it was:* pick the explanation the evidence supports.
+| Scene | Witness | Real proof | Decoy | What the witness fears |
+|-------|---------|------------|-------|------------------------|
+| Silk stall (prejudice) | The silk seller | Dyed silk caught on a nail | The foreigner's bag | Orange and black stripes |
+| Jar alley (gossip) | The boy in the alley | Paw prints with claw marks | A cracked jar | A merchant's shout |
+| Plaza (condemnation) | The magistrate | A pine branch before a flame | A fallen spear | Giant claws swaying on a wall |
 
-The three answers share the same form and a similar length, so only their meaning tells them apart (enforced by `test_interrogation.py`).
+3. **Ending**, with an explanation of why it happened.
 
-- **Both right** -> the witness calms down (+1 scene resolved).
-- **A wrong answer or silence** -> **+1 rumor voice**; that answer disappears and the conversation goes on. No warning is shown: the red sky and the heartbeat speak for themselves.
-- **Stalling** -> every 120 seconds without progress the rumor gains a voice on its own.
+## Investigation
 
-**The chase** — at `3/3` voices (the second mistake) the tiger appears. The exit gate takes 8 seconds to open. The tiger can only catch the player by pouncing: it crouches, the screen flashes, and the player must step aside with `A`/`D`. Sprinting spends stamina.
+**Fear Vision** (`F` or right click) shows the auras of frightened people and
+makes the real proof glow. The proof must be examined (`E`) before the witness
+can be questioned; talking earlier never punishes.
 
-| Ending | Exact Condition | 3D & Audio | Final Message |
-|--------|-----------------|------------|---------------|
-| **Full Victory** | All 3 witnesses calmed with `1/3` voices before 5:00 | Dawn light over the market | *"Lies die when someone dares to look at the facts."* |
-| **Bitter Victory** | All 3 calmed with `2/3` voices, or escaping the chase after calming at least one | Dawn light, shadow tiger | *"You stopped the beast in time, yet a lie still took root."* |
-| **Defeat: Tiger Born** | The tiger catches you, or you escape without having calmed anyone | Red sky, crowd flees, the tiger charges | *"No one saw a tiger... until three voices pointed at it."* |
-| **Defeat: Timeout** | Timer hits `00:00` (the chase is part of the 5 minutes) | Ending screen and voice-over | *"Silence also feeds the lie. You arrived too late."* |
+## Interrogation
 
-The ending screen also states why the match ended that way, mistake by mistake.
+Two questions per witness, three answers each, shuffled, 15 seconds per question:
+
+1. **Doubt the story:** pick the question that separates what was seen from what
+   was assumed.
+2. **Show what it was:** pick the explanation the proof supports.
+
+The three answers share the same grammatical form and a similar length, and
+length never points at the right one (enforced by `test_interrogation.py`).
+
+| Event | Effect |
+|-------|--------|
+| Both questions right | The witness calms down |
+| Wrong answer, or silence for 15 s | +1 rumor voice; a wrong answer disappears and the conversation goes on |
+| 120 s without calming anyone | +1 rumor voice |
+
+The rumor starts at 1 of 3, so the second mistake releases the tiger. A mistake
+shows no warning text on purpose: the screen turns red and a heartbeat starts.
+
+## The Chase
+
+At 3 voices the tiger appears 9 m south of the player (away from the gate),
+roars for 1.5 s and runs after them.
+
+| Rule | Value |
+|------|-------|
+| Exit gate opens after | 8 s |
+| Chase time limit | 14 s, or less if the match clock has less |
+| Sprint (`Shift`) | 3 s of stamina, 4 s to recharge |
+| Pounce warning («¡ESQUIVA!») | 0.75 s |
+| How to dodge | Step sideways with `A` or `D` |
+
+The tiger can only catch the player by pouncing, so running alone is not enough.
+Simulated escape rate: 0% without dodging, about 66% with reaction times of
+0.3–0.65 s, about 6% with 0.5–0.9 s.
+
+## Endings
+
+| Ending | Condition | Presentation |
+|--------|-----------|--------------|
+| Full victory | All 3 calmed without the rumor growing | Dawn light |
+| Bitter victory | All 3 calmed after the rumor grew, or escaping with at least 1 calmed | Dawn light |
+| Defeat: tiger | Caught, out of chase time, or escaping with nobody calmed | Red sky, the tiger in front of the player |
+| Defeat: time | The 5:00 clock runs out | Ending screen and voice-over |
+
+Every ending screen shows the proverb, the reason for the result and what made
+the rumor grow.
+
+## Audio
+
+- Recorded Spanish voice lines for the friend, the witnesses and the endings, one
+  voice at a time; the ending waits for the last line to finish. The recordings
+  predate the current script and do not always match the subtitles.
+- Everything else is synthesized: market ambience, footsteps, effects and a
+  heartbeat that starts at 2 voices and speeds up during the chase.
+
+## The Living Market
+
+Townsfolk walk and gossip with lines that match the rumor level, stop when
+approached and flee once the tiger is real. A giant claw shadow sways on the
+plaza wall: it is what the magistrate takes for the beast.
