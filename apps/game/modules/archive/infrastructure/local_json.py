@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from packages.contracts import (
     CollectiveRumorStats,
     EndingType,
@@ -13,6 +15,8 @@ from packages.contracts import (
 )
 
 from ..domain.ports import MatchArchivePort
+
+_HISTORY = TypeAdapter(list[MatchResultResponse])
 
 
 class LocalJsonArchiveAdapter(MatchArchivePort):
@@ -24,13 +28,29 @@ class LocalJsonArchiveAdapter(MatchArchivePort):
     def _load_all(self) -> list[MatchResultResponse]:
         if not self._path.exists():
             return []
-        raw = json.loads(self._path.read_text(encoding="utf-8"))
-        return [MatchResultResponse.model_validate(item) for item in raw]
+        try:
+            return _HISTORY.validate_json(self._path.read_text(encoding="utf-8"))
+        except ValueError:
+            self._quarantine()
+            return []
+        except OSError:
+            return []
+
+    def _quarantine(self) -> None:
+        """Keep the unreadable file aside so a new history can start."""
+        try:
+            self._path.replace(self._path.with_name(self._path.name + ".bak"))
+        except OSError:
+            pass
 
     def _save_all(self, items: list[MatchResultResponse]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
         serialized = [item.model_dump(mode="json") for item in items]
-        self._path.write_text(json.dumps(serialized, indent=2), encoding="utf-8")
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.write_text(json.dumps(serialized, indent=2), encoding="utf-8")
+        except OSError:
+            # Telemetry must never take the game down.
+            pass
 
     def record(self, payload: MatchResultCreate) -> MatchResultResponse:
         items = self._load_all()

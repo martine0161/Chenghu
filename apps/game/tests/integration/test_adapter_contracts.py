@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from modules.archive.public import HttpApiArchiveAdapter, LocalJsonArchiveAdapter
 
@@ -49,3 +50,39 @@ def test_dual_adapters_have_identical_contract_and_offline_fallback(tmp_path: Pa
     fb_saved = offline_adapter.record(sample)
     assert fb_saved.id == 1
     assert offline_adapter.stats().total_matches == 1
+
+
+SAMPLE = MatchResultCreate(
+    outcome=EndingType.VICTORY_FULL, belief_voices=1, debunked_count=3, elapsed_sec=200.0
+)
+
+
+@pytest.mark.parametrize("content", ["", "{not json", '{"id": 1}', "[{}]"])
+def test_local_archive_survives_corrupt_file(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "local.json"
+    path.write_text(content, encoding="utf-8")
+    adapter = LocalJsonArchiveAdapter(file_path=path)
+
+    assert adapter.stats().total_matches == 0
+    assert adapter.record(SAMPLE).id == 1
+    assert adapter.stats().total_matches == 1
+    assert (tmp_path / "local.json.bak").read_text(encoding="utf-8") == content
+
+
+def test_local_archive_survives_unwritable_path(tmp_path: Path) -> None:
+    adapter = LocalJsonArchiveAdapter(file_path=tmp_path)  # a directory, not a file
+
+    assert adapter.record(SAMPLE).id == 1
+
+
+@pytest.mark.parametrize("body", ["<html>captive portal</html>", '{"unexpected": true}'])
+def test_http_archive_falls_back_on_invalid_reply(tmp_path: Path, body: str) -> None:
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200, text=body)),
+        base_url="http://portal",
+    )
+    fallback = LocalJsonArchiveAdapter(file_path=tmp_path / "fb.json")
+    adapter = HttpApiArchiveAdapter("http://portal", fallback=fallback, client=client)
+
+    assert adapter.record(SAMPLE).id == 1
+    assert fallback.stats().total_matches == 1

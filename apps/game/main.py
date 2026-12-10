@@ -43,8 +43,9 @@ def run_game() -> None:
                         session.start()
                     elif event.key == pygame.K_r:
                         session = GameSession(
-                            clock=clock, started=True, audio=audio, archive=archive
+                            clock=clock, started=False, audio=audio, archive=archive
                         )
+                        session.start()
                     elif event.key == pygame.K_f:
                         session.toggle_fear_vision()
                     elif event.key == pygame.K_F3:

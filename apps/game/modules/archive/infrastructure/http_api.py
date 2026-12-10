@@ -11,7 +11,7 @@ from .local_json import LocalJsonArchiveAdapter
 
 
 class HttpApiArchiveAdapter(MatchArchivePort):
-    """Sends match telemetry to apps/api; falls back to local JSON on network failure."""
+    """Sends match telemetry to apps/api; falls back to local JSON on network or reply failure."""
 
     def __init__(
         self,
@@ -28,7 +28,7 @@ class HttpApiArchiveAdapter(MatchArchivePort):
             resp = self._client.post("/api/matches", json=payload.model_dump(mode="json"))
             resp.raise_for_status()
             return MatchResultResponse.model_validate(resp.json())
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError):
             return self._fallback.record(payload)
 
     def stats(self) -> CollectiveRumorStats:
@@ -36,5 +36,5 @@ class HttpApiArchiveAdapter(MatchArchivePort):
             resp = self._client.get("/api/stats")
             resp.raise_for_status()
             return CollectiveRumorStats.model_validate(resp.json())
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError):
             return self._fallback.stats()
