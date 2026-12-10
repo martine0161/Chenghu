@@ -331,7 +331,7 @@ class WorldState:
         if tiger.gate_opens_in_sec <= 0 and self._reached_gate():
             return False, True
         if tiger.windup_sec > 0:
-            if tiger.windup_sec <= TURN_TO_GATE_SEC:
+            if tiger.windup_sec - dt <= TURN_TO_GATE_SEC:
                 self._turn_to_gate(dt)
             tiger.windup_sec -= dt
             return False, False

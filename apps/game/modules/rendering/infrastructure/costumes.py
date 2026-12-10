@@ -6,6 +6,7 @@ surface of revolution. Pieces live in the character's space: y is up, +z is the 
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -25,7 +26,7 @@ SHAPES: dict[str, Profile] = {
 def lathe_vertices(profile: Profile, segments: int = 24) -> np.ndarray:
     """Spin a profile around the y axis. Rows are position, normal and uv."""
     rows: list[tuple[float, ...]] = []
-    for (r0, y0), (r1, y1) in zip(profile, profile[1:], strict=False):
+    for (r0, y0), (r1, y1) in itertools.pairwise(profile):
         # The normal of a profile segment is perpendicular to it, pointing outwards.
         nr, ny = y1 - y0, r0 - r1
         length = math.hypot(nr, ny) or 1.0

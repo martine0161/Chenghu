@@ -115,3 +115,11 @@ def test_nobody_stands_in_the_way_of_the_chase() -> None:
         world.move(1.0, 0.0, DT)
 
     assert world.snapshot().player.pos.x == 0.0
+
+
+def test_a_stutter_during_the_roar_still_leaves_the_player_facing_the_exit() -> None:
+    world = _chase_from(-6.0)
+
+    world.step_climax(2.0)
+
+    assert _yaw_off_north(world) < 2.0
