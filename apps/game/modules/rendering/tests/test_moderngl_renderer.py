@@ -269,3 +269,25 @@ def test_the_see_through_tiger_casts_no_solid_shadow(monkeypatch: pytest.MonkeyP
         assert not any(passes)
     finally:
         renderer.close()
+
+
+def test_every_story_character_looks_different(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        world = session.snapshots()[1]
+        story = {(p.x, p.z) for p in (world.friend_pos, *(l.witness_pos for l in world.layouts))}
+        looks: dict[tuple[float, float], str | None] = {}
+
+        def spy(x: float, z: float, **kwargs) -> None:
+            if (x, z) in story:
+                looks[(x, z)] = kwargs.get("costume")
+
+        monkeypatch.setattr(renderer, "_draw_character", spy)
+
+        render_frame(renderer, session, paused=False)
+
+        assert len(looks) == 4
+        assert len(set(looks.values())) == 4
+    finally:
+        renderer.close()

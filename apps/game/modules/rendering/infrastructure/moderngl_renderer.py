@@ -16,6 +16,7 @@ from pyglm import glm
 from .bloom import BloomChain
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
 from .clue_props import build_clue_props
+from .costumes import COSTUMES, SHAPES, lathe_vertices
 from .effects import GraphicsSettings, ending_fade
 from .glb_loader import load_glb_parts
 from .hud_panels import (
@@ -335,6 +336,9 @@ class ModernGLStoryRenderer:
 
         # Base geometry VAOs
         self._unit_box = self._upload_raw_verts(_make_box_vertices(1.0, 1.0, 1.0))
+        self._shapes = {
+            name: self._upload_raw_verts(lathe_vertices(profile)) for name, profile in SHAPES.items()
+        }
         self._ground_plane = self._upload_raw_verts(_make_plane_vertices(240.0, 240.0))
 
         self._town = [
@@ -859,7 +863,7 @@ class ModernGLStoryRenderer:
                     face_pos=player_pos,
                     mesh=self._mesh_villager,
                     height=1.85,
-                    tint=(0.88, 0.98, 1.0, 1.0),
+                    costume="friend",
                     aura=AURA_RGB["friend"],
                     fear_vision=fear_vision,
                     ticks_s=ticks_s,
@@ -912,11 +916,6 @@ class ModernGLStoryRenderer:
                 if tiger_is_real:
                     continue
                 w_mesh = self._mesh_judge if idx in (0, 2) else self._mesh_villager
-                w_tints = [
-                    (1.0, 0.90, 0.72, 1.0),
-                    (0.95, 0.76, 0.76, 1.0),
-                    (0.78, 0.74, 0.95, 1.0),
-                ]
                 w_aura = (0.22, 0.92, 0.98) if st == "debunked" else AURA_RGB.get(sector_id, (1.0, 0.3, 0.3))
                 self._draw_character(
                     witness[0],
@@ -924,7 +923,7 @@ class ModernGLStoryRenderer:
                     face_pos=player_pos,
                     mesh=w_mesh,
                     height=1.92 if idx in (0, 2) else 1.85,
-                    tint=w_tints[idx % len(w_tints)],
+                    costume=sector_id,
                     aura=w_aura,
                     fear_vision=fear_vision,
                     ticks_s=ticks_s + idx * 1.7,
@@ -1246,7 +1245,8 @@ class ModernGLStoryRenderer:
         face_pos: tuple[float, float, float],
         mesh: list[_GpuPart],
         height: float,
-        tint: tuple[float, float, float, float],
+        tint: tuple[float, float, float, float] = (1.0, 1.0, 1.0, 1.0),
+        costume: str | None = None,
         aura: tuple[float, float, float],
         fear_vision: bool,
         ticks_s: float,
@@ -1267,11 +1267,27 @@ class ModernGLStoryRenderer:
         cm = glm.rotate(cm, yaw, glm.vec3(0, 1, 0))
         # Idle weight shift keeps standing characters from looking frozen.
         cm = glm.rotate(cm, math.sin(ticks_s * 0.9) * 0.025 * (1.0 - walk), glm.vec3(0, 0, 1))
+        outfit = COSTUMES.get(costume) if costume else None
+        if outfit is not None:
+            cm = glm.scale(cm, glm.vec3(outfit.scale))
+            self._scene_prog["u_dye"].value = outfit.dye
+            self._scene_prog["u_dye_top"].value = outfit.neck
         self._set_rig(
             enabled=True, height=height, walk=walk, phase=phase, gesture=gesture, time=ticks_s
         )
         self._draw_mesh_parts(mesh, cm, tint=tint, rim_color=rim_c, rim_power=rim_p)
         self._set_rig(enabled=False)
+        self._scene_prog["u_dye"].value = (1.0, 1.0, 1.0, 0.0)
+        for piece in outfit.pieces if outfit else ():
+            m = glm.translate(cm, glm.vec3(*piece.position))
+            m = glm.rotate(m, piece.pitch, glm.vec3(1, 0, 0))
+            m = glm.scale(m, glm.vec3(*piece.size))
+            self._scene_prog["u_base_color"].value = piece.color
+            self._scene_prog["u_has_tex"].value = 0
+            self._scene_prog["u_emissive"].value = 0.0
+            self._scene_prog["u_rim_color"].value = rim_c
+            self._scene_prog["u_rim_power"].value = rim_p
+            self._emit(self._shapes[piece.shape], m)
 
     def _draw_tiger_face(self, tiger_model: glm.mat4, *, roaring: bool, ticks_s: float) -> None:
         """Glaring eyes and open jaws: the stock model looks friendly without them."""
