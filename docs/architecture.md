@@ -6,7 +6,7 @@ Chenghu uses a **Modular Monolith** with **per-module Hexagonal Architecture (Po
 
 | Component | Stack |
 |-----------|-------|
-| **Game (`apps/game`)** | Python 3.12+, `pygame-ce`, `PyOpenGL`, `PyGLM`, `numpy` |
+| **Game (`apps/game`)** | Python 3.12+, `pygame-ce`, `ModernGL` (OpenGL 3.3 Core), `PyGLM`, `numpy` |
 | **API (`apps/api`)** | `FastAPI`, `uvicorn`, `SQLite` (scalable to PostgreSQL) |
 | **Contracts (`packages/contracts`)** | `pydantic` v2 |
 | **Web (`apps/web`)** | Static portal (HTML/CSS/JS) served by **Caddy** (auto-HTTPS) |
@@ -20,13 +20,13 @@ Every module under `apps/game/modules/<module>/` follows vertical slicing:
 modules/<module>/
 ├── domain/          # Entities, value objects, domain events, and ports (Protocols)
 ├── application/     # Use cases orchestrating domain via ports
-├── infrastructure/  # Concrete adapters (PyGame/PyOpenGL, HTTP, local JSON)
+├── infrastructure/  # Concrete adapters (PyGame/ModernGL, HTTP, local JSON)
 ├── tests/           # Co-located unit tests
 └── public.py        # Only public entry point allowed for other modules
 ```
 
 ### Boundary Rules
-- `domain/` must never import `pygame`, `OpenGL`, `httpx`, `apps/api`, or another module's internals.
+- `domain/` must never import `pygame`, `moderngl`, `httpx`, `apps/api`, or another module's internals.
 - Modules communicate only via `public.py` or domain events in `apps/game/shared/`.
 - `apps/game/main.py` acts as the Composition Root, wiring concrete adapters to ports.
 

@@ -1,0 +1,101 @@
+"""Guards against the ways a live demo can go wrong."""
+
+import os
+
+import pygame
+import pytest
+from controls import KeyAction, route_key
+from modules.audio.public import NullAudioAdapter, PygameAudioAdapter
+from modules.world.public import Vec3
+from session import GameSession
+from shared.clock import FakeClock
+
+
+def _open_dialogue(session: GameSession, index: int = 0) -> None:
+    witness = session.snapshots()[1].layouts[index].witness_pos
+    session._world.teleport_player(Vec3(witness.x, 1.7, witness.z + 1.0))
+    session.interact()
+
+
+def test_dialogue_without_the_clue_can_be_left_without_penalty() -> None:
+    session = GameSession(clock=FakeClock(), skip_awakening=True)
+    _open_dialogue(session)
+    assert "[E] Volver a investigar" in session.prompt_lines()
+
+    session.interact()
+
+    assert session.active_dialogue is None
+    assert session.snapshots()[0].belief_voices == 1
+
+
+def test_dialogue_with_the_clue_still_needs_an_answer() -> None:
+    session = GameSession(clock=FakeClock(), skip_awakening=True)
+    clue = session.snapshots()[1].layouts[0].clue_pos
+    session._world.teleport_player(Vec3(clue.x, 1.7, clue.z))
+    session.interact()
+    _open_dialogue(session)
+
+    session.interact()
+
+    assert session.active_dialogue is not None
+
+
+@pytest.mark.parametrize(
+    ("key", "playing", "paused", "expected"),
+    [
+        (pygame.K_r, True, False, None),
+        (pygame.K_r, True, True, KeyAction.RESTART),
+        (pygame.K_r, False, False, KeyAction.RESTART),
+        (pygame.K_ESCAPE, True, False, KeyAction.PAUSE),
+        (pygame.K_ESCAPE, True, True, KeyAction.RESUME),
+        (pygame.K_ESCAPE, False, False, None),
+        (pygame.K_q, True, False, None),
+        (pygame.K_q, True, True, KeyAction.QUIT),
+        (pygame.K_q, False, False, KeyAction.QUIT),
+        (pygame.K_w, True, False, None),
+    ],
+)
+def test_system_keys_cannot_end_a_match_by_accident(
+    key: int, playing: bool, paused: bool, expected: KeyAction | None
+) -> None:
+    assert route_key(key, started=True, playing=playing, paused=paused) == expected
+
+
+def test_r_does_nothing_on_the_title_screen() -> None:
+    assert route_key(pygame.K_r, started=False, playing=False, paused=False) is None
+
+
+def test_a_new_voice_line_replaces_the_previous_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(os.environ, "SDL_AUDIODRIVER", "dummy")
+    pygame.mixer.quit()
+    audio = PygameAudioAdapter()
+    try:
+        assert not audio.is_voice_playing()
+        audio.play_cue("awakening_friend")
+        first = pygame.mixer.Channel(2).get_sound()
+        audio.play_cue("guide_start")
+
+        assert audio.is_voice_playing()
+        assert pygame.mixer.Channel(2).get_sound() is not first
+        busy = [pygame.mixer.Channel(i).get_busy() for i in range(3, pygame.mixer.get_num_channels())]
+        assert not any(busy)
+    finally:
+        pygame.mixer.quit()
+
+
+class _TalkingAudio(NullAudioAdapter):
+    def is_voice_playing(self) -> bool:
+        return True
+
+
+def test_witness_callouts_wait_for_the_current_voice_line() -> None:
+    audio = _TalkingAudio()
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True, audio=audio)
+    witness = session.snapshots()[1].layouts[0].witness_pos
+    session._world.teleport_player(Vec3(witness.x, 1.7, witness.z + 3.0))
+
+    clock.advance(0.1)
+    session.step()
+
+    assert not any(cue.startswith("witness_") for cue in audio.cues_played)

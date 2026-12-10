@@ -122,6 +122,7 @@ class GameSession:
         self.status_banner = "¡3/3 VOCES! ¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE!"
 
     def _on_match_ended(self, event: MatchEnded) -> None:
+        self._audio.set_tension(1)
         self._audio.play_cue(f"ending_{event.outcome}")
         if self._archive is not None:
             snap = self._rumor.snapshot()
@@ -192,6 +193,8 @@ class GameSession:
         return int(self._world.snapshot().player.bob_phase // math.pi)
 
     def _check_proximity_callouts(self, snap: RumorSnapshot) -> None:
+        if self._audio.is_voice_playing():
+            return
         wsnap = self._world.snapshot()
         for layout in wsnap.layouts:
             sid = SectorId(layout.sector_id)
@@ -219,7 +222,13 @@ class GameSession:
                 )
             return
 
-        if snap.outcome != GameOutcome.IN_PROGRESS or self.active_dialogue is not None:
+        if snap.outcome != GameOutcome.IN_PROGRESS:
+            return
+        if self.active_dialogue is not None:
+            # Without evidence both answers fail, so the player may walk away.
+            if not self.active_dialogue.has_clue:
+                self.active_dialogue = None
+                self.status_banner = "Busca la prueba con [F] y vuelve con el testigo."
             return
 
         target = self.nearest_target()
@@ -309,12 +318,15 @@ class GameSession:
                 if self.active_dialogue.has_clue
                 else "(Aún no examinaste la pista brillante con [F])"
             )
-            return [
+            lines = [
                 f"{self.active_dialogue.sector_name} | {self.active_dialogue.aura_label}",
                 f'"{self.active_dialogue.witness_claim}" {clue_note}',
                 f"[1] {self.active_dialogue.option_1_text}",
                 f"[2] {self.active_dialogue.option_2_text}",
             ]
+            if not self.active_dialogue.has_clue:
+                lines.append("[E] Volver a investigar")
+            return lines
         target = self.nearest_target()
         if target is not None:
             labels = {

@@ -13,8 +13,8 @@ Known weaknesses, ordered by how visible they are in a live demo.
 
 | # | Weakness | Suggested fix |
 |---|----------|---------------|
-| 3 | Third-party models have no license or attribution file | Add `apps/game/assets/CREDITS.md` |
-| 4 | Several models exceed the 2 MB asset rule | Ship pre-decimated versions |
+| 3 | Several assets have no confirmed license (see `apps/game/assets/CREDITS.md`) | Check each download page, or replace the asset |
+| 4 | Several models exceed the 2 MB asset rule, and two are not used at all | Delete the unused ones and ship pre-decimated versions |
 | 5 | The API accepts unauthenticated writes with open CORS | Add a rate limit and restrict origins |
 
 ## Code health
@@ -24,4 +24,4 @@ Known weaknesses, ordered by how visible they are in a live demo.
 | 6 | The legacy `opengl_renderer.py` is unused | Delete it with its smoke test |
 | 7 | `moderngl_renderer.py` is still very large | Split the HUD into its own module |
 | 8 | Street bounds, character heights and garland rows are duplicated between modules and shaders | Define each once |
-| 9 | Pause key routing in `main.py` has no tests | Extract input handling into a testable function |
+| 9 | The web end-to-end test does not run in CI | Add it to the workflow (needs a token with `workflow` scope) |

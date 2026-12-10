@@ -151,8 +151,38 @@ uniform sampler2D u_shadow_map;
 uniform mat4 u_light_vp;
 uniform vec3 u_blobs[40];
 uniform int u_blob_count;
+uniform int u_shadows_on;
+uniform int u_lights_on;
+uniform int u_fog_on;
+uniform int u_wet;
+uniform sampler2D u_reflection;
+uniform vec2 u_screen;
 
 out vec4 f_color;
+
+float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float value_noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// Planar reflection: the scene rendered from a camera mirrored under the floor is
+// sampled at the same screen position, rippled a little and weighted by Fresnel.
+vec3 wet_ground(vec3 dry, vec3 V) {
+    vec2 world = v_world_pos.xz;
+    float puddle = smoothstep(0.46, 0.66, value_noise(world * 0.34) * 0.7 + value_noise(world * 1.1) * 0.3);
+    vec2 ripple = vec2(value_noise(world * 5.0), value_noise(world * 5.0 + 17.0)) - 0.5;
+    vec2 uv = gl_FragCoord.xy / u_screen + ripple * mix(0.022, 0.004, puddle);
+    vec3 mirrored = texture(u_reflection, clamp(uv, 0.001, 0.999)).rgb;
+    float fresnel = 0.05 + 0.95 * pow(1.0 - clamp(V.y, 0.0, 1.0), 4.0);
+    float strength = mix(0.10, 0.85, puddle) * clamp(0.28 + fresnel, 0.0, 1.0);
+    return mix(dry * mix(1.0, 0.62, puddle), mirrored, strength);
+}
 
 // 1.0 = fully lit by the moon, 0.0 = fully occluded. 3x3 percentage-closer filtering.
 float moon_visibility(vec3 N, vec3 L) {
@@ -194,12 +224,12 @@ void main() {
 
     // Hemisphere ambient + shadowed directional moonlight/dawn
     float hemi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-    float visibility = moon_visibility(N, L_sun);
+    float visibility = u_shadows_on == 1 ? moon_visibility(N, L_sun) : 1.0;
     vec3 lighting = mix(u_ambient_ground, u_ambient_sky, hemi) * mix(0.72, 1.0, visibility);
     lighting += u_sun_col * max(dot(N, L_sun), 0.0) * visibility;
 
     // 3 attenuated lantern point lights with Blinn-Phong specular
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 3 * u_lights_on; i++) {
         vec3 to_l = u_light_pos[i] - v_world_pos;
         float dist = length(to_l);
         vec3 L = to_l / max(dist, 0.001);
@@ -212,7 +242,7 @@ void main() {
 
     // Warm glow pooled under each lantern garland
     float rows[6] = float[](11.0, 3.0, -4.5, -11.0, -18.0, -22.5);
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 6 * u_lights_on; i++) {
         vec3 to_g = vec3(clamp(v_world_pos.x, -4.0, 4.0), 4.2, rows[i]) - v_world_pos;
         float d2 = dot(to_g, to_g);
         lighting += vec3(1.0, 0.45, 0.20) * max(dot(N, normalize(to_g)), 0.0) * 1.9 / (1.0 + d2 * 0.22);
@@ -223,7 +253,9 @@ void main() {
     float catten = 1.0 / (1.0 + 0.14 * cdist + 0.03 * cdist * cdist);
     lighting += vec3(0.28, 0.27, 0.25) * max(dot(N, V), 0.0) * catten;
 
-    vec3 lit = albedo * lighting * contact_shadow() + albedo * u_emissive;
+    float contact = u_shadows_on == 1 ? contact_shadow() : 1.0;
+    vec3 lit = albedo * lighting * contact + albedo * u_emissive;
+    if (u_wet == 1) lit = wet_ground(lit, V);
 
     // Fresnel rim lighting for Fear Vision auras & Spectral Tiger
     if (u_rim_power > 0.0) {
@@ -232,7 +264,7 @@ void main() {
     }
 
     // Exponential squared atmospheric fog
-    float fog_factor = clamp(exp(-pow(cdist * u_fog_density, 2.0)), 0.0, 1.0);
+    float fog_factor = u_fog_on == 1 ? clamp(exp(-pow(cdist * u_fog_density, 2.0)), 0.0, 1.0) : 1.0;
     f_color = vec4(mix(u_fog_color, lit, fog_factor), alpha);
 }
 """

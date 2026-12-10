@@ -16,6 +16,7 @@ from .ambience import (
 
 AMBIENCE_CHANNEL = 0
 HEARTBEAT_CHANNEL = 1
+VOICE_CHANNEL = 2
 
 SAMPLE_RATE = 22050
 
@@ -95,6 +96,9 @@ class NullAudioAdapter(AudioPort):
     def set_tension(self, voices: int) -> None:
         self.tension = voices
 
+    def is_voice_playing(self) -> bool:
+        return False
+
 
 class PygameAudioAdapter(AudioPort):
     """Plays .ogg voice cues from assets/audio with procedural SFX fallback."""
@@ -105,12 +109,13 @@ class PygameAudioAdapter(AudioPort):
         self._ambience: pygame.mixer.Sound | None = None
         self._heartbeats: dict[int, pygame.mixer.Sound] = {}
         self._cue_cache: dict[str, pygame.mixer.Sound] = {}
+        self._voice_cues: set[str] = set()
         self._current_voices = 1
         try:
             if not pygame.mixer.get_init():
                 pygame.mixer.init(frequency=SAMPLE_RATE, size=-16, channels=1, buffer=512)
-            # The loops own two channels so voices and effects never cut them off.
-            pygame.mixer.set_reserved(2)
+            # The two loops and the voice own a channel each, so effects never cut them.
+            pygame.mixer.set_reserved(3)
             self._ambience = self._pcm_to_sound(synthesize_market_loop())
             self._heartbeats = {
                 level: self._pcm_to_sound(synthesize_heartbeat_loop(level)) for level in (2, 3)
@@ -122,24 +127,33 @@ class PygameAudioAdapter(AudioPort):
     def play_cue(self, cue_id: str) -> None:
         if not self._enabled:
             return
-        if cue_id in self._cue_cache:
-            self._cue_cache[cue_id].play()
-            return
+        try:
+            sound = self._cue_cache.get(cue_id) or self._load_cue(cue_id)
+            if cue_id in self._voice_cues:
+                # One voice at a time: a new line replaces the previous one.
+                pygame.mixer.Channel(VOICE_CHANNEL).play(sound)
+            else:
+                sound.play()
+        except pygame.error:
+            pass
+
+    def _load_cue(self, cue_id: str) -> pygame.mixer.Sound:
         audio_path = next(
             (p for ext in (".ogg", ".mp3") if (p := self._dir / f"{cue_id}{ext}").exists()),
             None,
         )
-        try:
-            if audio_path is not None:
-                sound = pygame.mixer.Sound(str(audio_path))
-                sound.set_volume(0.85)
-            else:
-                sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
-                sound.set_volume(0.45)
-            self._cue_cache[cue_id] = sound
-            sound.play()
-        except pygame.error:
-            pass
+        if audio_path is not None:
+            sound = pygame.mixer.Sound(str(audio_path))
+            sound.set_volume(0.85)
+            self._voice_cues.add(cue_id)
+        else:
+            sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
+            sound.set_volume(0.45)
+        self._cue_cache[cue_id] = sound
+        return sound
+
+    def is_voice_playing(self) -> bool:
+        return self._enabled and pygame.mixer.Channel(VOICE_CHANNEL).get_busy()
 
     def start_ambience(self) -> None:
         if not self._enabled or self._ambience is None:
@@ -151,10 +165,14 @@ class PygameAudioAdapter(AudioPort):
 
     def set_tension(self, voices: int) -> None:
         self._current_voices = voices
-        heartbeat = self._heartbeats.get(min(voices, 3))
-        if not self._enabled or heartbeat is None:
+        if not self._enabled:
             return
         channel = pygame.mixer.Channel(HEARTBEAT_CHANNEL)
+        heartbeat = self._heartbeats.get(min(voices, 3))
+        if heartbeat is None:
+            channel.stop()
+            pygame.mixer.Channel(AMBIENCE_CHANNEL).set_volume(0.55)
+            return
         channel.set_volume(0.40 if voices == 2 else 0.75)
         channel.play(heartbeat, loops=-1)
         # The market hushes as fear takes over.

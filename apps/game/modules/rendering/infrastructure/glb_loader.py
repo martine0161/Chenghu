@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,6 +45,31 @@ def _extract_material(mesh: trimesh.Trimesh) -> tuple[
             tex_rgba = rgba_img.tobytes()
             tex_size = rgba_img.size
     return tex_rgba, tex_size, base_color
+
+
+# KHR_mesh_quantization stores positions as normalized int16 and UVs as normalized uint16.
+_INT16_MAX = 32767.0
+_UINT16_MAX = 65535.0
+
+
+def _is_quantized(path: Path) -> bool:
+    """Whether a .glb declares KHR_mesh_quantization, which trimesh does not decode."""
+    with path.open("rb") as handle:
+        header = handle.read(20)
+        if header[:4] != b"glTF":
+            return False
+        chunk = handle.read(struct.unpack("<I", header[12:16])[0])
+    return "KHR_mesh_quantization" in json.loads(chunk).get("extensionsRequired", [])
+
+
+def _dequantize(scene: trimesh.Scene) -> None:
+    for geometry in scene.geometry.values():
+        vertices = np.asarray(geometry.vertices, dtype=np.float64)
+        if np.abs(vertices).max(initial=0.0) > 2.0:
+            geometry.vertices = vertices / _INT16_MAX
+        uv = getattr(geometry.visual, "uv", None)
+        if uv is not None and np.max(uv, initial=0.0) > 2.0:
+            geometry.visual.uv = np.asarray(uv, dtype=np.float64) / _UINT16_MAX
 
 
 def decimate(vertices: np.ndarray, cell: float) -> np.ndarray:
@@ -88,6 +115,8 @@ def load_glb_parts(
 ) -> list[GlbMeshPart]:
     """Load a .glb/.gltf model, normalize to target_height resting at y=0, and pack VBOs."""
     loaded = trimesh.load(str(path), force="scene")
+    if isinstance(loaded, trimesh.Scene) and _is_quantized(path):
+        _dequantize(loaded)
     if isinstance(loaded, trimesh.Trimesh):
         meshes = [loaded]
     elif isinstance(loaded, trimesh.Scene):

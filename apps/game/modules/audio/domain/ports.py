@@ -23,3 +23,7 @@ class AudioPort(Protocol):
     def set_paused(self, paused: bool) -> None:
         """Freeze or resume every sound."""
         ...
+
+    def is_voice_playing(self) -> bool:
+        """Whether a spoken line is still being heard."""
+        ...
