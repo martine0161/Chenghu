@@ -7,16 +7,15 @@ import path from "node:path";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-let playwright;
-try {
-  playwright = require("playwright");
-} catch {
-  playwright = require("C:/martin/universidad/grafica/pc4/node_modules/playwright");
-}
+// Install with `npm install` at the repo root (then `npx playwright install chromium`).
+const playwright = require("playwright");
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const WEB_DIR = path.join(REPO_ROOT, "apps", "web");
-const PYTHON_EXE = path.join(REPO_ROOT, ".venv", "Scripts", "python.exe");
+const PYTHON_EXE =
+  process.platform === "win32"
+    ? path.join(REPO_ROOT, ".venv", "Scripts", "python.exe")
+    : path.join(REPO_ROOT, ".venv", "bin", "python");
 const API_PORT = 8199;
 const WEB_PORT = 8198;
 const TMP_DB = path.join(os.tmpdir(), `chenghu-e2e-${Date.now()}.db`);

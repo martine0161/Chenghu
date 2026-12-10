@@ -1,8 +1,9 @@
-"""Composition Root and interactive PyGame + PyOpenGL Story Mode loop."""
+"""Composition Root and interactive PyGame + ModernGL Story Mode loop."""
 
 from __future__ import annotations
 
 import os
+import random
 import sys
 from pathlib import Path
 
@@ -13,9 +14,9 @@ if _REPO_ROOT not in sys.path:
 import pygame
 from modules.archive.public import HttpApiArchiveAdapter, LocalJsonArchiveAdapter
 from modules.audio.public import PygameAudioAdapter
-from modules.rendering.public import ModernGLStoryRenderer
+from modules.rendering.public import ModernGLStoryRenderer, TownspersonView
 from session import GameSession
-from shared.clock import SystemClock
+from shared.clock import PausableClock, SystemClock
 
 
 def run_game() -> None:
@@ -24,8 +25,9 @@ def run_game() -> None:
     local_archive = LocalJsonArchiveAdapter()
     api_url = os.getenv("CHENGHU_API_URL")
     archive = HttpApiArchiveAdapter(api_url, fallback=local_archive) if api_url else local_archive
-    clock = SystemClock()
-    session = GameSession(clock=clock, started=False, audio=audio, archive=archive)
+    clock = PausableClock(SystemClock())
+    rng = random.Random()
+    session = GameSession(clock=clock, started=False, audio=audio, archive=archive, rng=rng)
     fps_clock = pygame.time.Clock()
     running = True
 
@@ -37,14 +39,29 @@ def run_game() -> None:
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_ESCAPE:
+                    playing = session.started and not session.is_over
+                    if event.key == pygame.K_q and (clock.paused or not playing):
                         running = False
+                    elif event.key == pygame.K_ESCAPE:
+                        if not playing:
+                            running = False
+                        elif clock.paused:
+                            clock.resume()
+                            audio.set_paused(False)
+                        else:
+                            clock.pause()
+                            audio.set_paused(True)
+                    elif event.key == pygame.K_r:
+                        clock.resume()
+                        audio.set_paused(False)
+                        session = GameSession(
+                            clock=clock, started=False, audio=audio, archive=archive, rng=rng
+                        )
+                        session.start()
+                    elif clock.paused:
+                        continue
                     elif event.key in (pygame.K_SPACE, pygame.K_RETURN) and not session.started:
                         session.start()
-                    elif event.key == pygame.K_r:
-                        session = GameSession(
-                            clock=clock, started=True, audio=audio, archive=archive
-                        )
                     elif event.key == pygame.K_f:
                         session.toggle_fear_vision()
                     elif event.key == pygame.K_F3:
@@ -55,6 +72,8 @@ def run_game() -> None:
                         session.choose_dialogue_option(1)
                     elif event.key == pygame.K_2:
                         session.choose_dialogue_option(2)
+                elif clock.paused:
+                    continue
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
                     session.toggle_fear_vision()
                 elif event.type == pygame.MOUSEMOTION and session.started:
@@ -67,7 +86,10 @@ def run_game() -> None:
             strafe = float(keys[pygame.K_d]) - float(keys[pygame.K_a])
             sprint = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
 
-            session.step(forward=forward, strafe=strafe, dyaw=dyaw, dpitch=dpitch, sprint=sprint)
+            if not clock.paused:
+                session.step(
+                    forward=forward, strafe=strafe, dyaw=dyaw, dpitch=dpitch, sprint=sprint
+                )
             rumor_snap, world_snap = session.snapshots()
             active_dlg = (
                 session.active_dialogue.sector_id.value
@@ -115,8 +137,22 @@ def run_game() -> None:
                 tiger_stage=world_snap.tiger.stage,
                 tiger_pos=(world_snap.tiger.pos.x, world_snap.tiger.pos.y, world_snap.tiger.pos.z),
                 prompt_lines=session.prompt_lines(),
+                paused=clock.paused,
                 active_dialogue_sector=active_dlg,
                 has_nearby_target=session.nearest_target() is not None,
+                townsfolk=[
+                    TownspersonView(
+                        x=p.pos.x,
+                        z=p.pos.z,
+                        heading=p.heading,
+                        walk=p.walk,
+                        phase=p.phase,
+                        gesture=p.gesture,
+                        variant=p.variant,
+                        speech=p.speech,
+                    )
+                    for p in world_snap.townsfolk
+                ],
             )
             fps_clock.tick(60)
     finally:

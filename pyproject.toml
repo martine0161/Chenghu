@@ -1,7 +1,7 @@
 [project]
 name = "chenghu"
 version = "0.1.0"
-description = "3D First-Person Mystery Quest in PyGame + PyOpenGL inspired by 'Three people make a tiger'"
+description = "3D First-Person Mystery Quest in PyGame + ModernGL inspired by 'Three people make a tiger'"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

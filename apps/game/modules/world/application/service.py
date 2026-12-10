@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..domain.crowd import Townsperson
 from ..domain.models import (
     InteractableTarget,
     PlayerState,
@@ -26,6 +27,7 @@ class WorldSnapshot:
     half_x: float
     min_z: float
     max_z: float
+    townsfolk: list[Townsperson]
 
 
 class WorldService:
@@ -61,6 +63,18 @@ class WorldService:
     def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
         return self._state.nearest_interactable(sector_states)
 
+    def step_crowd(self, dt: float, voices: int) -> None:
+        self._state.step_crowd(dt, voices)
+
+    def has_townsperson_nearby(self) -> bool:
+        return self._state.nearby_townsperson() is not None
+
+    def talk_to_townsperson(self, voices: int) -> str | None:
+        return self._state.talk_to_townsperson(voices)
+
+    def teleport_player(self, pos: Vec3) -> None:
+        self._state.player.pos = pos
+
     def snapshot(self) -> WorldSnapshot:
         return WorldSnapshot(
             player=self._state.player,
@@ -72,4 +86,5 @@ class WorldService:
             half_x=self._state.half_x,
             min_z=self._state.min_z,
             max_z=self._state.max_z,
+            townsfolk=self._state.townsfolk,
         )

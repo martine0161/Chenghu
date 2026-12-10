@@ -6,15 +6,19 @@ import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from .crowd import (
+    Townsperson,
+    default_townsfolk,
+    nearest_townsperson,
+    speak,
+    step_townsfolk,
+)
+from .geometry import Vec3
 
-@dataclass(frozen=True)
-class Vec3:
-    x: float
-    y: float
-    z: float
-
-    def distance_xz(self, other: Vec3) -> float:
-        return math.hypot(self.x - other.x, self.z - other.z)
+BODY_DISTANCE = 0.8
+TIGER_WINDUP_SEC = 2.0
+TIGER_SPAWN_GAP = 11.0
+GATE_HALF_WIDTH = 3.5
 
 
 class TargetKind(StrEnum):
@@ -106,6 +110,7 @@ class TigerEntity:
     stage: int = 1
     pos: Vec3 = field(default_factory=lambda: Vec3(0.0, 0.0, -26.0))
     speed: float = 4.6
+    windup_sec: float = 0.0
 
     @property
     def active(self) -> bool:
@@ -126,6 +131,7 @@ class WorldState:
     tiger: TigerEntity = field(default_factory=TigerEntity)
     layouts: list[SectorLayout] = field(default_factory=default_sector_layouts)
     walls: list[WallBox] = field(default_factory=default_walls)
+    townsfolk: list[Townsperson] = field(default_factory=default_townsfolk)
 
     def step_awakening(self, dt: float) -> None:
         self.awakening_elapsed += max(0.0, dt)
@@ -177,11 +183,52 @@ class WorldState:
         if not self._collides_with_walls(self.player.pos.x, nz):
             self.player.pos = Vec3(self.player.pos.x, self.player.pos.y, nz)
 
+        self._slide_around_people(dx, dz, step)
+        self._nudge_townsfolk()
+
         moved = math.hypot(self.player.pos.x - old_x, self.player.pos.z - old_z)
         if moved > 1e-4:
             self.player.bob_phase += dt * (11.5 if sprint else 8.0)
             bob_y = 1.7 + 0.055 * math.sin(self.player.bob_phase)
             self.player.pos = Vec3(self.player.pos.x, bob_y, self.player.pos.z)
+
+    def _slide_around_people(self, dx: float, dz: float, step: float) -> None:
+        """Slide past the story characters, who stand their ground."""
+        for body in [self.friend_pos, *(layout.witness_pos for layout in self.layouts)]:
+            ox, oz = self.player.pos.x - body.x, self.player.pos.z - body.z
+            dist = math.hypot(ox, oz)
+            if dist >= BODY_DISTANCE:
+                continue
+            nx, nz = (ox / dist, oz / dist) if dist > 1e-6 else (-dx, -dz)
+            side = -1.0 if (-nz * dx + nx * dz) < -1e-6 else 1.0
+            sx = nx - nz * side * step / BODY_DISTANCE
+            sz = nz + nx * side * step / BODY_DISTANCE
+            length = math.hypot(sx, sz) or 1.0
+            px = max(-self.half_x, min(self.half_x, body.x + sx / length * BODY_DISTANCE))
+            pz = max(self.min_z, min(self.max_z, body.z + sz / length * BODY_DISTANCE))
+            if not self._collides_with_walls(px, pz):
+                self.player.pos = Vec3(px, self.player.pos.y, pz)
+
+    def _nudge_townsfolk(self) -> None:
+        """Townsfolk step aside, so a group of them can never trap the player."""
+        for person in self.townsfolk:
+            person.yield_to(self.player.pos, BODY_DISTANCE)
+
+    def step_crowd(self, dt: float, voices: int) -> None:
+        step_townsfolk(
+            self.townsfolk,
+            dt,
+            player_pos=self.player.pos,
+            voices=voices,
+            tiger_pos=self.tiger.pos if self.tiger.active else None,
+        )
+
+    def nearby_townsperson(self) -> Townsperson | None:
+        return nearest_townsperson(self.townsfolk, self.player.pos)
+
+    def talk_to_townsperson(self, voices: int) -> str | None:
+        person = self.nearby_townsperson()
+        return None if person is None else speak(person, voices)
 
     def _collides_with_walls(self, x: float, z: float) -> bool:
         r = self.player_radius
@@ -200,10 +247,17 @@ class WorldState:
         if stage == 2:
             self.tiger.pos = Vec3(0.0, 0.0, -14.0)
         elif stage >= 3:
-            self.tiger.pos = Vec3(0.0, 0.0, -24.0)
+            # Born behind the player, never on top of them, and it roars before charging.
+            self.tiger.pos = Vec3(0.0, 0.0, min(-24.0, self.player.pos.z - TIGER_SPAWN_GAP))
+            self.tiger.windup_sec = TIGER_WINDUP_SEC
 
     def step_climax(self, dt: float) -> tuple[bool, bool]:
         if not self.tiger.active or dt <= 0:
+            return False, False
+        if self._reached_gate():
+            return False, True
+        if self.tiger.windup_sec > 0:
+            self.tiger.windup_sec -= dt
             return False, False
 
         dx = self.player.pos.x - self.tiger.pos.x
@@ -221,9 +275,12 @@ class WorldState:
 
         if self.player.pos.distance_xz(self.tiger.pos) <= 1.5:
             return True, False
-        if self.player.pos.distance_xz(self.gate_pos) <= 1.6:
-            return False, True
         return False, False
+
+    def _reached_gate(self) -> bool:
+        """The whole mouth of the gate counts, not just its exact centre."""
+        pos = self.player.pos
+        return pos.z >= self.max_z - 0.7 and abs(pos.x - self.gate_pos.x) <= GATE_HALF_WIDTH
 
     def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
         best: InteractableTarget | None = None

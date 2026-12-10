@@ -45,8 +45,46 @@ def _extract_material(mesh: trimesh.Trimesh) -> tuple[
     return tex_rgba, tex_size, base_color
 
 
+def decimate(vertices: np.ndarray, cell: float) -> np.ndarray:
+    """Vertex-clustering simplification of an (N, 8) triangle soup.
+
+    Vertices sharing a grid cell collapse into their average, triangles that become
+    degenerate are dropped and normals are smoothed per cluster. UVs stay per corner.
+    """
+    keys = np.floor(vertices[:, :3] / cell).astype(np.int64)
+    _, cluster = np.unique(keys, axis=0, return_inverse=True)
+    cluster = cluster.reshape(-1)
+    count = int(cluster.max()) + 1
+    sums = np.zeros((count, 3), dtype=np.float64)
+    np.add.at(sums, cluster, vertices[:, :3])
+    centers = (sums / np.bincount(cluster, minlength=count)[:, None]).astype(np.float32)
+
+    tris = cluster.reshape(-1, 3)
+    keep = (
+        (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
+    )
+    tris = tris[keep]
+    uvs = vertices[:, 6:8].reshape(-1, 3, 2)[keep]
+
+    corners = centers[tris]
+    face_normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normals = np.zeros((count, 3), dtype=np.float32)
+    for corner in range(3):
+        np.add.at(normals, tris[:, corner], face_normals)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-8)
+
+    flat = tris.reshape(-1)
+    return np.ascontiguousarray(
+        np.hstack([centers[flat], normals[flat], uvs.reshape(-1, 2)]), dtype=np.float32
+    )
+
+
 def load_glb_parts(
-    path: Path, *, target_height: float = 2.0, rotate_y_deg: float = 0.0
+    path: Path,
+    *,
+    target_height: float = 2.0,
+    rotate_y_deg: float = 0.0,
+    detail_cell: float | None = None,
 ) -> list[GlbMeshPart]:
     """Load a .glb/.gltf model, normalize to target_height resting at y=0, and pack VBOs."""
     loaded = trimesh.load(str(path), force="scene")
@@ -111,6 +149,11 @@ def load_glb_parts(
         packed = np.hstack([tri_verts, tri_normals, tri_uvs]).astype(
             np.float32, copy=False
         )
+        if detail_cell is not None:
+            packed = decimate(packed, detail_cell)
+            if len(packed) == 0:
+                # Smaller than one grid cell: invisible, and the GPU rejects empty buffers.
+                continue
         tex_rgba, tex_size, base_color = _extract_material(mesh)
         parts.append(
             GlbMeshPart(

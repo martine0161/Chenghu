@@ -15,3 +15,11 @@ class AudioPort(Protocol):
     def set_tension(self, voices: int) -> None:
         """Adjust ambient heartbeat/tension level (1 to 3)."""
         ...
+
+    def start_ambience(self) -> None:
+        """Start the looping market soundscape from a calm state."""
+        ...
+
+    def set_paused(self, paused: bool) -> None:
+        """Freeze or resume every sound."""
+        ...

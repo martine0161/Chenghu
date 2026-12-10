@@ -7,6 +7,9 @@ __pycache__/
 .ruff_cache/
 .import_linter_cache/
 
+# Node (web E2E)
+node_modules/
+
 # Local runtime data
 data/*.db
 data/*.json

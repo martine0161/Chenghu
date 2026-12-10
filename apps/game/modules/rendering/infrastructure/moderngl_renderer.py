@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,7 +13,19 @@ import pygame
 from PIL import Image
 from pyglm import glm
 
+from .clue_props import build_clue_props
 from .glb_loader import load_glb_parts
+from .scenery import GARLAND_ROWS, build_town, rope_points
+from .shaders import (
+    MAX_BLOBS,
+    SCENE_FRAG,
+    SCENE_VERT,
+    SHADOW_FRAG,
+    SHADOW_VERT,
+)
+from .sky import SKY_FRAG, SKY_VERT
+from .text import fit_text
+from .views import TownspersonView
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
 GLB_DIR = ASSETS_DIR / "models" / "glb"
@@ -38,102 +51,6 @@ SECTOR_LABELS_ES: dict[str, str] = {
     "gossip": "CALLEJÓN DE VASIJAS",
     "condemnation": "PLAZA DE LA PAGODA",
 }
-
-SCENE_VERT = """
-#version 330 core
-in vec3 in_pos;
-in vec3 in_norm;
-in vec2 in_uv;
-
-uniform mat4 u_model;
-uniform mat4 u_view;
-uniform mat4 u_proj;
-
-out vec3 v_world_pos;
-out vec3 v_normal;
-out vec2 v_uv;
-
-void main() {
-    vec4 wp = u_model * vec4(in_pos, 1.0);
-    v_world_pos = wp.xyz;
-    v_normal = normalize(mat3(transpose(inverse(u_model))) * in_norm);
-    v_uv = in_uv;
-    gl_Position = u_proj * u_view * wp;
-}
-"""
-
-SCENE_FRAG = """
-#version 330 core
-in vec3 v_world_pos;
-in vec3 v_normal;
-in vec2 v_uv;
-
-uniform sampler2D u_tex;
-uniform int u_has_tex;
-uniform vec4 u_base_color;
-uniform vec3 u_cam_pos;
-uniform vec3 u_fog_color;
-uniform float u_fog_density;
-uniform vec3 u_ambient_sky;
-uniform vec3 u_ambient_ground;
-uniform vec3 u_sun_dir;
-uniform vec3 u_sun_col;
-uniform vec3 u_light_pos[3];
-uniform vec3 u_light_col[3];
-uniform float u_emissive;
-uniform vec3 u_rim_color;
-uniform float u_rim_power;
-uniform float u_uv_scale;
-
-out vec4 f_color;
-
-void main() {
-    vec4 tex_col = u_has_tex == 1 ? texture(u_tex, v_uv * u_uv_scale) : vec4(1.0);
-    vec3 albedo = tex_col.rgb * u_base_color.rgb;
-    float alpha = tex_col.a * u_base_color.a;
-    if (alpha < 0.05) discard;
-
-    vec3 N = normalize(v_normal);
-    vec3 V = normalize(u_cam_pos - v_world_pos);
-
-    // Hemisphere ambient + directional moonlight/dawn
-    float hemi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
-    vec3 lighting = mix(u_ambient_ground, u_ambient_sky, hemi);
-    float ndl = max(dot(N, normalize(u_sun_dir)), 0.0);
-    lighting += u_sun_col * ndl;
-
-    // 3 attenuated lantern point lights with Blinn-Phong specular
-    for (int i = 0; i < 3; i++) {
-        vec3 to_l = u_light_pos[i] - v_world_pos;
-        float dist = length(to_l);
-        vec3 L = to_l / max(dist, 0.001);
-        float atten = 1.0 / (1.0 + 0.07 * dist + 0.018 * dist * dist);
-        float diff = max(dot(N, L), 0.0);
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.35;
-        lighting += u_light_col[i] * (diff + spec) * atten * 2.2;
-    }
-
-    // Subtle player torchlight so foreground is always legible
-    vec3 to_cam = u_cam_pos - v_world_pos;
-    float cdist = length(to_cam);
-    float catten = 1.0 / (1.0 + 0.14 * cdist + 0.03 * cdist * cdist);
-    lighting += vec3(0.45, 0.42, 0.38) * max(dot(N, V), 0.0) * catten;
-
-    vec3 lit = albedo * lighting + albedo * u_emissive;
-
-    // Fresnel rim lighting for Fear Vision auras & Spectral Tiger
-    if (u_rim_power > 0.0) {
-        float rim = pow(1.0 - max(dot(N, V), 0.0), u_rim_power);
-        lit += u_rim_color * rim * 1.65;
-    }
-
-    // Exponential squared atmospheric fog
-    float fog_factor = clamp(exp(-pow(cdist * u_fog_density, 2.0)), 0.0, 1.0);
-    vec3 final_col = mix(u_fog_color, lit, fog_factor);
-    f_color = vec4(final_col, alpha);
-}
-"""
 
 PARTICLE_VERT = """
 #version 330 core
@@ -266,9 +183,30 @@ def _mat4_bytes(m: glm.mat4) -> bytes:
     return bytes(glm.transpose(m))
 
 
+SHADOW_SIZE = 2048
+CROWD_TINTS = (
+    (0.75, 0.85, 1.15, 1.0),
+    (1.15, 0.80, 0.70, 1.0),
+    (0.80, 1.05, 0.80, 1.0),
+    (1.10, 1.00, 0.70, 1.0),
+    (0.95, 0.75, 1.10, 1.0),
+    (0.70, 0.95, 1.00, 1.0),
+)
+BARREL_SPOTS = ((5.1, 8.2), (-4.9, -4.5), (4.8, -10.0), (-5.2, -16.8), (5.0, -17.5))
+MOON_LIGHT_DIR = (0.48, 0.74, 0.36)
+
+
+@dataclass
+class _Mesh:
+    """One vertex buffer bound to both the lit and the shadow-map programs."""
+
+    lit: moderngl.VertexArray
+    shadow: moderngl.VertexArray
+
+
 @dataclass
 class _GpuPart:
-    vao: moderngl.VertexArray
+    vao: _Mesh
     texture: moderngl.Texture | None
     base_color: tuple[float, float, float, float]
 
@@ -313,6 +251,7 @@ class ModernGLStoryRenderer:
         self.width = width
         self.height = height
         self.debug_mode = False
+        self._paused = False
         self._hidden = hidden
         self._cursor_grabbed = False
         self._fov = 70.0
@@ -340,6 +279,16 @@ class ModernGLStoryRenderer:
         self._post_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=POST_FRAG)
         self._hud_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=HUD_FRAG)
 
+        self._sky_prog = self.ctx.program(vertex_shader=SKY_VERT, fragment_shader=SKY_FRAG)
+
+        self._shadow_prog = self.ctx.program(vertex_shader=SHADOW_VERT, fragment_shader=SHADOW_FRAG)
+        self._shadow_tex = self.ctx.depth_texture((SHADOW_SIZE, SHADOW_SIZE))
+        self._shadow_tex.compare_func = ""
+        self._shadow_tex.repeat_x = False
+        self._shadow_tex.repeat_y = False
+        self._shadow_fbo = self.ctx.framebuffer(depth_attachment=self._shadow_tex)
+        self._shadow_pass = False
+
         # Offscreen FBO for Bloom / Fear Vision / Vignette / Dizzy post-processing
         self._fbo_color = self.ctx.texture((width, height), 4, dtype="f2")
         self._fbo_color.filter = (moderngl.LINEAR, moderngl.LINEAR)
@@ -353,10 +302,22 @@ class ModernGLStoryRenderer:
         q_vbo = self.ctx.buffer(quad.tobytes())
         self._post_vao = self.ctx.vertex_array(self._post_prog, [(q_vbo, "2f 2f", "in_pos", "in_uv")])
         self._hud_vao = self.ctx.vertex_array(self._hud_prog, [(q_vbo, "2f 2f", "in_pos", "in_uv")])
+        self._sky_vao = self.ctx.vertex_array(
+            self._sky_prog, [(q_vbo, "2f 8x", "in_pos")]
+        )
 
         # Base geometry VAOs
         self._unit_box = self._upload_raw_verts(_make_box_vertices(1.0, 1.0, 1.0))
-        self._ground_plane = self._upload_raw_verts(_make_plane_vertices(22.0, 58.0))
+        self._ground_plane = self._upload_raw_verts(_make_plane_vertices(240.0, 240.0))
+
+        self._town = [
+            (material, self._upload_raw_verts(verts)) for material, verts in build_town()
+        ]
+
+        self._clue_props = {
+            key: [(material, self._upload_raw_verts(verts)) for material, verts in batches]
+            for key, batches in build_clue_props().items()
+        }
 
         # GPU particle buffer (220 floating night embers / sunrise motes)
         rng = np.random.default_rng(42)
@@ -389,28 +350,21 @@ class ModernGLStoryRenderer:
         self._mesh_stall = self._load_glb_model(
             GLB_DIR / "grab3d-fish-market-stall" / "fish-market-stall-light.glb",
             target_height=3.6,
-        )
-        self._mesh_house = self._load_glb_model(
-            GLB_DIR / "blenderkit-d0c4d779-5fbb-433d-80e0-c1a4a0e619b8" / "asian-house_gltf.glb",
-            target_height=7.4,
+            detail_cell=0.025,
         )
         self._mesh_pagoda = self._load_glb_model(
             GLB_DIR / "polyfork-chinese-octagonal-pagoda-e8d7aa" / "chinese-octagonal-pagoda-e8d7aa.glb",
             target_height=16.5,
         )
-        self._mesh_arch = self._load_glb_model(
-            GLB_DIR
-            / "threedassets-feudal-japan-castle-town-town-gate-arch-e81d701e"
-            / "feudal-japan-castle-town-town-gate-arch-e81d701e.glb",
-            target_height=8.6,
-        )
         self._mesh_red_lantern = self._load_glb_model(
             GLB_DIR / "grab3d-paper-lantern-red" / "paper-lantern-red.glb",
             target_height=0.85,
+            detail_cell=0.045,
         )
         self._mesh_cart = self._load_glb_model(
             GLB_DIR / "grab3d-market-cart" / "market-cart.glb",
             target_height=2.1,
+            detail_cell=0.02,
         )
         self._mesh_lion = self._load_glb_model(
             GLB_DIR / "polyfork-guardian-lion-statue-5bde18" / "guardian-lion-statue-5bde18.glb",
@@ -421,6 +375,7 @@ class ModernGLStoryRenderer:
             / "blenderkit-083b1b60-53a9-4991-9263-24113d71f6ed"
             / "stylized-medieval-wooden-barrel_gltf.glb",
             target_height=0.95,
+            detail_cell=0.03,
         )
         self._mesh_lantern = self._load_glb_model(
             GLB_DIR
@@ -431,10 +386,23 @@ class ModernGLStoryRenderer:
         self._mesh_villager = self._load_glb_model(
             GLB_DIR / "grab3d-medieval-villager" / "medieval-villager-light.glb",
             target_height=1.85,
+            detail_cell=0.010,
+        )
+        # Coarser copies for the crowd: they are many and rarely seen up close.
+        self._mesh_crowd_villager = self._load_glb_model(
+            GLB_DIR / "grab3d-medieval-villager" / "medieval-villager-light.glb",
+            target_height=1.74,
+            detail_cell=0.034,
+        )
+        self._mesh_crowd_judge = self._load_glb_model(
+            GLB_DIR / "grab3d-judge" / "judge-light.glb",
+            target_height=1.80,
+            detail_cell=0.034,
         )
         self._mesh_judge = self._load_glb_model(
             GLB_DIR / "grab3d-judge" / "judge-light.glb",
             target_height=1.92,
+            detail_cell=0.010,
         )
 
         # Typography & illustrated UI assets
@@ -442,6 +410,7 @@ class ModernGLStoryRenderer:
         self._font_sm = pygame.font.SysFont("segoeui,arial", 18, bold=True)
         self._font_md = pygame.font.SysFont("georgia,serif", 22, bold=True)
         self._font_lg = pygame.font.SysFont("georgia,serif", 38, bold=True)
+        self._font_pinyin = pygame.font.SysFont("segoeui,dejavusans,arial", 23, bold=True)
         self._hud_surface = pygame.Surface((width, height), pygame.SRCALPHA)
         self._hud_tex = self.ctx.texture((width, height), 4)
         self._hud_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
@@ -460,11 +429,48 @@ class ModernGLStoryRenderer:
         self.debug_mode = not self.debug_mode
         return self.debug_mode
 
-    def _upload_raw_verts(self, verts: np.ndarray) -> moderngl.VertexArray:
+    def _upload_raw_verts(self, verts: np.ndarray) -> _Mesh:
         vbo = self.ctx.buffer(np.ascontiguousarray(verts, dtype=np.float32).tobytes())
-        return self.ctx.vertex_array(
-            self._scene_prog, [(vbo, "3f 3f 2f", "in_pos", "in_norm", "in_uv")]
+        return _Mesh(
+            lit=self.ctx.vertex_array(
+                self._scene_prog, [(vbo, "3f 3f 2f", "in_pos", "in_norm", "in_uv")]
+            ),
+            shadow=self.ctx.vertex_array(self._shadow_prog, [(vbo, "3f 20x", "in_pos")]),
         )
+
+    def _emit(self, mesh: _Mesh, model: glm.mat4) -> None:
+        """Draw into whichever pass is active."""
+        if self._shadow_pass:
+            self._shadow_prog["u_model"].write(_mat4_bytes(model))
+            mesh.shadow.render(moderngl.TRIANGLES)
+        else:
+            self._scene_prog["u_model"].write(_mat4_bytes(model))
+            mesh.lit.render(moderngl.TRIANGLES)
+
+    def _set_rig(
+        self,
+        *,
+        enabled: bool,
+        height: float = 1.0,
+        walk: float = 0.0,
+        phase: float = 0.0,
+        gesture: float = 0.0,
+        time: float = 0.0,
+        quadruped: bool = False,
+    ) -> None:
+        for prog in (self._scene_prog, self._shadow_prog):
+            values = {
+                "u_rig": (2 if quadruped else 1) if enabled else 0,
+                "u_height": height,
+                "u_walk": walk,
+                "u_phase": phase,
+                "u_gesture": gesture,
+                "u_anim_time": time,
+            }
+            for name, value in values.items():
+                # The GLSL compiler drops uniforms a program does not use.
+                if name in prog:
+                    prog[name].value = value
 
     def _load_texture(self, path: Path) -> moderngl.Texture | None:
         if not path.exists():
@@ -481,12 +487,22 @@ class ModernGLStoryRenderer:
             return None
 
     def _load_glb_model(
-        self, path: Path, *, target_height: float, rotate_y_deg: float = 0.0
+        self,
+        path: Path,
+        *,
+        target_height: float,
+        rotate_y_deg: float = 0.0,
+        detail_cell: float | None = None,
     ) -> list[_GpuPart]:
         if not path.exists():
             return []
         try:
-            parts = load_glb_parts(path, target_height=target_height, rotate_y_deg=rotate_y_deg)
+            parts = load_glb_parts(
+                path,
+                target_height=target_height,
+                rotate_y_deg=rotate_y_deg,
+                detail_cell=detail_cell,
+            )
             gpu_parts: list[_GpuPart] = []
             for p in parts:
                 vao = self._upload_raw_verts(p.vertices)
@@ -530,7 +546,6 @@ class ModernGLStoryRenderer:
         rim_color: tuple[float, float, float] = (0.0, 0.0, 0.0),
         rim_power: float = 0.0,
     ) -> None:
-        self._scene_prog["u_model"].write(_mat4_bytes(model))
         self._scene_prog["u_emissive"].value = emissive
         self._scene_prog["u_rim_color"].value = rim_color
         self._scene_prog["u_rim_power"].value = rim_power
@@ -548,7 +563,7 @@ class ModernGLStoryRenderer:
                 self._scene_prog["u_has_tex"].value = 1
             else:
                 self._scene_prog["u_has_tex"].value = 0
-            part.vao.render(moderngl.TRIANGLES)
+            self._emit(part.vao, model)
 
     def _draw_box(
         self,
@@ -568,7 +583,25 @@ class ModernGLStoryRenderer:
     ) -> None:
         m = glm.translate(glm.mat4(1.0), glm.vec3(cx, cy, cz))
         m = glm.scale(m, glm.vec3(sx, sy, sz))
-        self._scene_prog["u_model"].write(_mat4_bytes(m))
+        self._draw_box_matrix(
+            m, color, tex=tex, uv_scale=uv_scale, emissive=emissive,
+            rim_color=rim_color, rim_power=rim_power,
+        )
+
+    def _draw_box_matrix(
+        self,
+        m: glm.mat4,
+        color: tuple[float, float, float, float],
+        *,
+        tex: moderngl.Texture | None = None,
+        uv_scale: float = 1.0,
+        emissive: float = 0.0,
+        rim_color: tuple[float, float, float] = (0.0, 0.0, 0.0),
+        rim_power: float = 0.0,
+    ) -> None:
+        # Glowing markers are light sources, not occluders.
+        if self._shadow_pass and emissive > 1.0:
+            return
         self._scene_prog["u_base_color"].value = color
         self._scene_prog["u_emissive"].value = emissive
         self._scene_prog["u_rim_color"].value = rim_color
@@ -579,7 +612,7 @@ class ModernGLStoryRenderer:
             self._scene_prog["u_has_tex"].value = 1
         else:
             self._scene_prog["u_has_tex"].value = 0
-        self._unit_box.render(moderngl.TRIANGLES)
+        self._emit(self._unit_box, m)
 
     def render(
         self,
@@ -614,8 +647,11 @@ class ModernGLStoryRenderer:
         prompt_lines: list[str],
         active_dialogue_sector: str | None = None,
         has_nearby_target: bool = False,
+        townsfolk: Sequence[TownspersonView] = (),
+        paused: bool = False,
     ) -> None:
-        self._sync_cursor(started, outcome)
+        self._paused = paused
+        self._sync_cursor(started and not paused, outcome)
         ticks_s = pygame.time.get_ticks() * 0.001
 
         # Smooth cinematic FOV zoom when interrogating a witness
@@ -628,29 +664,34 @@ class ModernGLStoryRenderer:
             fog_dens = 0.016
             amb_sky, amb_gnd = (0.65, 0.52, 0.40), (0.28, 0.22, 0.18)
             sun_col = (1.0, 0.82, 0.55)
+            zenith, moon_col, stars = (0.28, 0.38, 0.62), (1.0, 0.86, 0.55), 0.0
         elif fear_vision:
             fog_col = (0.05, 0.04, 0.16)
             fog_dens = 0.028
             amb_sky, amb_gnd = (0.20, 0.18, 0.42), (0.08, 0.06, 0.16)
             sun_col = (0.35, 0.45, 0.85)
+            zenith, moon_col, stars = (0.02, 0.01, 0.09), (0.55, 0.75, 1.0), 1.4
         elif belief_voices == 2:
             fog_col = (0.18, 0.04, 0.06)
             fog_dens = 0.045
             amb_sky, amb_gnd = (0.30, 0.12, 0.15), (0.12, 0.05, 0.06)
             sun_col = (0.55, 0.28, 0.30)
+            zenith, moon_col, stars = (0.05, 0.01, 0.04), (1.0, 0.45, 0.35), 0.45
         elif belief_voices >= 3:
             fog_col = (0.11, 0.01, 0.02)
             fog_dens = 0.062
             amb_sky, amb_gnd = (0.22, 0.05, 0.06), (0.08, 0.02, 0.02)
             sun_col = (0.65, 0.18, 0.15)
+            zenith, moon_col, stars = (0.02, 0.0, 0.01), (1.0, 0.18, 0.12), 0.15
         else:
-            fog_col = (0.04, 0.06, 0.13)
-            fog_dens = 0.028
-            amb_sky, amb_gnd = (0.22, 0.28, 0.45), (0.10, 0.10, 0.14)
-            sun_col = (0.42, 0.50, 0.72)
+            fog_col = (0.09, 0.12, 0.24)
+            fog_dens = 0.017
+            amb_sky, amb_gnd = (0.30, 0.36, 0.55), (0.14, 0.13, 0.17)
+            sun_col = (0.55, 0.64, 0.90)
+            zenith, moon_col, stars = (0.012, 0.018, 0.065), (0.95, 0.95, 0.88), 1.0
 
         # Camera matrices (matches WorldState yaw/pitch/roll)
-        proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 140.0)
+        proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 220.0)
         view = glm.mat4(1.0)
         view = glm.rotate(view, glm.radians(roll_deg), glm.vec3(0, 0, 1))
         view = glm.rotate(view, glm.radians(-pitch_deg), glm.vec3(1, 0, 0))
@@ -661,6 +702,7 @@ class ModernGLStoryRenderer:
         self._fbo.use()
         self.ctx.enable(moderngl.DEPTH_TEST)
         self.ctx.clear(fog_col[0], fog_col[1], fog_col[2], 1.0)
+        self._draw_sky(proj, view, fog_col, zenith, moon_col, stars, ticks_s)
 
         self._scene_prog["u_proj"].write(_mat4_bytes(proj))
         self._scene_prog["u_view"].write(_mat4_bytes(view))
@@ -669,7 +711,7 @@ class ModernGLStoryRenderer:
         self._scene_prog["u_fog_density"].value = fog_dens
         self._scene_prog["u_ambient_sky"].value = amb_sky
         self._scene_prog["u_ambient_ground"].value = amb_gnd
-        self._scene_prog["u_sun_dir"].value = (0.25, 0.85, -0.45)
+        self._scene_prog["u_sun_dir"].value = MOON_LIGHT_DIR
         self._scene_prog["u_sun_col"].value = sun_col
 
         light_positions: list[tuple[float, float, float]] = []
@@ -684,169 +726,165 @@ class ModernGLStoryRenderer:
         self._scene_prog["u_light_pos"].value = light_positions
         self._scene_prog["u_light_col"].value = light_colors
 
-        # Cobblestone ground
-        gm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, -1.0))
-        self._scene_prog["u_model"].write(_mat4_bytes(gm))
-        self._scene_prog["u_base_color"].value = (0.76, 0.74, 0.78, 1.0)
-        self._scene_prog["u_emissive"].value = 0.0
-        self._scene_prog["u_rim_power"].value = 0.0
-        self._scene_prog["u_uv_scale"].value = 10.0
-        if self._tex_street is not None:
-            self._tex_street.use(0)
-            self._scene_prog["u_has_tex"].value = 1
-        else:
-            self._scene_prog["u_has_tex"].value = 0
-        self._ground_plane.render(moderngl.TRIANGLES)
-
-        # Asian Houses lining both sides of the market street (replaces flat empty walls!)
-        if self._mesh_house:
-            for hz in (15.0, 3.0, -9.0, -21.0):
-                for side, rot in ((-14.2, 90.0), (14.2, -90.0)):
-                    hm = glm.translate(glm.mat4(1.0), glm.vec3(side, 0.0, hz))
-                    hm = glm.rotate(hm, glm.radians(rot), glm.vec3(0, 1, 0))
-                    self._draw_mesh_parts(self._mesh_house, hm, tint=(0.76, 0.72, 0.72, 1.0))
-        else:
-            self._draw_box(-9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
-            self._draw_box(9.8, 2.5, -1.0, 1.0, 5.0, 56.0, (0.55, 0.52, 0.58, 1.0), tex=self._tex_wall, uv_scale=8.0)
-
-        # Towering Chinese Octagonal Pagoda at the far end of the Plaza
-        if self._mesh_pagoda:
-            pm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, -32.0))
-            self._draw_mesh_parts(
-                self._mesh_pagoda,
-                pm,
-                tint=(0.88, 0.76, 0.68, 1.0),
-                emissive=0.08,
-                rim_color=(0.95, 0.55, 0.25),
-                rim_power=3.0,
-            )
-
-        # Traditional Town Gate Arches framing the street + Guardian Lion Statues
-        if self._mesh_arch:
-            for az in (15.5, -1.0, -14.5):
-                am = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, az))
-                am = glm.scale(am, glm.vec3(1.45, 1.0, 1.0))
-                self._draw_mesh_parts(self._mesh_arch, am, tint=(0.85, 0.72, 0.65, 1.0))
-        if self._mesh_lion:
-            for lx, lrot in ((-3.5, 25.0), (3.5, -25.0)):
-                lm = glm.translate(glm.mat4(1.0), glm.vec3(lx, 0.0, 16.0))
-                lm = glm.rotate(lm, glm.radians(lrot), glm.vec3(0, 1, 0))
-                self._draw_mesh_parts(self._mesh_lion, lm, tint=(0.78, 0.74, 0.68, 1.0))
-
-        # Overhead Red Chinese Paper Lantern garlands across the street
-        if self._mesh_red_lantern:
-            for gz_row in (13.0, 6.0, -1.5, -8.5, -15.5, -21.0):
-                for gx_off, gy_sag in ((-4.2, 4.9), (-1.6, 4.45), (1.6, 4.45), (4.2, 4.9)):
-                    sway = math.sin(ticks_s * 1.8 + gz_row + gx_off) * 0.08
-                    rlm = glm.translate(glm.mat4(1.0), glm.vec3(gx_off + sway, gy_sag, gz_row))
-                    self._draw_mesh_parts(
-                        self._mesh_red_lantern,
-                        rlm,
-                        tint=(1.0, 0.35, 0.22, 1.0),
-                        emissive=0.75,
-                    )
-
-        # Market stalls (textured .glb stalls lining both sides of the night market)
-        for idx, (cx, cz, sx, sz, h) in enumerate(walls):
-            if self._mesh_stall:
-                rot_y = 90.0 if cx < 0 else -90.0
-                tint = (0.95, 0.88, 0.82, 1.0) if idx % 2 == 0 else (0.84, 0.86, 0.94, 1.0)
-                sm = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
-                sm = glm.rotate(sm, glm.radians(rot_y), glm.vec3(0, 1, 0))
-                self._draw_mesh_parts(self._mesh_stall, sm, tint=tint)
-            else:
-                self._draw_box(cx, h * 0.5, cz, sx, h, sz, (0.65, 0.55, 0.45, 1.0), tex=self._tex_wood, uv_scale=2.0)
-
-        # Story props: Foreigner's Market Cart at Scene 1 + wooden barrels along the street
-        if self._mesh_cart:
-            cm = glm.translate(glm.mat4(1.0), glm.vec3(-5.0, 0.0, 7.6))
-            cm = glm.rotate(cm, glm.radians(32.0), glm.vec3(0, 1, 0))
-            self._draw_mesh_parts(self._mesh_cart, cm)
-        if self._mesh_barrel:
-            for bx, bz in ((5.1, 8.2), (-4.9, -4.5), (4.8, -10.0), (-5.2, -16.8), (5.0, -17.5)):
-                bm = glm.translate(glm.mat4(1.0), glm.vec3(bx, 0.0, bz))
-                self._draw_mesh_parts(self._mesh_barrel, bm)
-
-        # Green Exit Gate
-        gx, _, gz = gate_pos
-        gate_col = (0.18, 0.92, 0.58, 1.0)
-        self._draw_box(gx - 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
-        self._draw_box(gx + 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
-        self._draw_box(gx, 4.6, gz, 5.0, 0.55, 0.7, gate_col, emissive=0.65)
-
-        # Friend character (real textured .glb!)
-        self._draw_character(
-            friend_pos[0],
-            friend_pos[2],
-            face_pos=player_pos,
-            mesh=self._mesh_villager,
-            tint=(0.88, 0.98, 1.0, 1.0),
-            aura=AURA_RGB["friend"],
-            fear_vision=fear_vision,
-            bob=math.sin(ticks_s * 2.1) * 0.025,
-        )
-
-        # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
-        active_sector_id = next(
-            (sid for sid, _, _, _, _ in layouts if sector_states.get(sid, "pending") in ("pending", "clue_found")),
-            None,
-        )
         screen_markers: list[tuple[float, float, str, tuple[int, int, int]]] = []
-        if outcome == "awakening":
-            pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
-            if pt is not None:
-                screen_markers.append((pt[0], pt[1], "[!] AMIGO [E]", (90, 235, 245)))
 
-        for idx, (sector_id, lantern, clue, decoy, witness) in enumerate(layouts):
-            st = sector_states.get(sector_id, "pending")
-            is_active = sector_id == active_sector_id
-            lcol = STATE_COLORS.get(st, (1.0, 0.8, 0.3))
-            lantern_emissive = 1.55 if is_active else 0.45
+        def draw_world() -> None:
+            screen_markers.clear()
+            # Cobblestone ground
+            gm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, -0.01, -1.0))
+            self._scene_prog["u_base_color"].value = (0.76, 0.74, 0.78, 1.0)
+            self._scene_prog["u_emissive"].value = 0.0
+            self._scene_prog["u_rim_power"].value = 0.0
+            self._scene_prog["u_uv_scale"].value = 56.0
+            if self._tex_street is not None:
+                self._tex_street.use(0)
+                self._scene_prog["u_has_tex"].value = 1
+            else:
+                self._scene_prog["u_has_tex"].value = 0
+            if not self._shadow_pass:
+                self._emit(self._ground_plane, gm)
 
-            self._draw_box(lantern[0], 2.2, lantern[2], 0.22, 4.4, 0.22, (0.28, 0.22, 0.18, 1.0))
-            if self._mesh_lantern:
-                lm = glm.translate(glm.mat4(1.0), glm.vec3(lantern[0], 3.7, lantern[2]))
-                self._draw_mesh_parts(self._mesh_lantern, lm, emissive=0.25)
-            self._draw_box(lantern[0], 4.25, lantern[2], 0.35, 0.45, 0.35, (*lcol, 1.0), emissive=lantern_emissive)
+            self._draw_town()
 
-            if st == "pending":
-                self._draw_clue_prop(clue, is_real=True, fear_vision=fear_vision, ticks_s=ticks_s)
-                self._draw_clue_prop(decoy, is_real=False, fear_vision=fear_vision, ticks_s=ticks_s)
-                if is_active and outcome == "in_progress":
-                    for obj_pos, is_real in ((clue, True), (decoy, False)):
-                        if fear_vision or math.hypot(obj_pos[0] - player_pos[0], obj_pos[2] - player_pos[2]) < 7.0:
-                            pt = self._project_to_screen(proj, view, (obj_pos[0], 1.45, obj_pos[2]))
-                            if pt is not None:
-                                lbl = "[E] PISTA BRILLANTE" if (fear_vision and is_real) else "[E] EXAMINAR"
-                                col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
-                                screen_markers.append((pt[0], pt[1], lbl, col))
+            # Towering Chinese Octagonal Pagoda at the far end of the Plaza
+            if self._mesh_pagoda:
+                pm = glm.translate(glm.mat4(1.0), glm.vec3(0.0, 0.0, -32.0))
+                self._draw_mesh_parts(
+                    self._mesh_pagoda,
+                    pm,
+                    tint=(0.88, 0.76, 0.68, 1.0),
+                    emissive=0.08,
+                    rim_color=(0.95, 0.55, 0.25),
+                    rim_power=3.0,
+                )
 
-            w_mesh = self._mesh_judge if idx in (0, 2) else self._mesh_villager
-            w_tints = [
-                (1.0, 0.90, 0.72, 1.0),
-                (0.95, 0.76, 0.76, 1.0),
-                (0.78, 0.74, 0.95, 1.0),
-            ]
-            w_aura = (0.22, 0.92, 0.98) if st == "debunked" else AURA_RGB.get(sector_id, (1.0, 0.3, 0.3))
+            # Guardian lions at the entrance
+            if self._mesh_lion:
+                for lx, lrot in ((-3.5, 25.0), (3.5, -25.0)):
+                    lm = glm.translate(glm.mat4(1.0), glm.vec3(lx, 0.0, 16.0))
+                    lm = glm.rotate(lm, glm.radians(lrot), glm.vec3(0, 1, 0))
+                    self._draw_mesh_parts(self._mesh_lion, lm, tint=(0.78, 0.74, 0.68, 1.0))
+
+            self._draw_lantern_garlands(ticks_s)
+
+            # Market stalls (textured .glb stalls lining both sides of the night market)
+            for idx, (cx, cz, sx, sz, h) in enumerate(walls):
+                if self._mesh_stall:
+                    rot_y = 90.0 if cx < 0 else -90.0
+                    tint = (0.95, 0.88, 0.82, 1.0) if idx % 2 == 0 else (0.84, 0.86, 0.94, 1.0)
+                    sm = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
+                    sm = glm.rotate(sm, glm.radians(rot_y), glm.vec3(0, 1, 0))
+                    self._draw_mesh_parts(self._mesh_stall, sm, tint=tint)
+                else:
+                    self._draw_box(cx, h * 0.5, cz, sx, h, sz, (0.65, 0.55, 0.45, 1.0), tex=self._tex_wood, uv_scale=2.0)
+
+            # Story props: Foreigner's Market Cart at Scene 1 + wooden barrels along the street
+            if self._mesh_cart:
+                cm = glm.translate(glm.mat4(1.0), glm.vec3(-5.0, 0.0, 7.6))
+                cm = glm.rotate(cm, glm.radians(32.0), glm.vec3(0, 1, 0))
+                self._draw_mesh_parts(self._mesh_cart, cm)
+            if self._mesh_barrel:
+                for bx, bz in BARREL_SPOTS:
+                    bm = glm.translate(glm.mat4(1.0), glm.vec3(bx, 0.0, bz))
+                    self._draw_mesh_parts(self._mesh_barrel, bm)
+
+            # Green Exit Gate
+            gx, _, gz = gate_pos
+            gate_col = (0.18, 0.92, 0.58, 1.0)
+            self._draw_box(gx - 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
+            self._draw_box(gx + 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
+            self._draw_box(gx, 4.6, gz, 5.0, 0.55, 0.7, gate_col, emissive=0.65)
+
+            # Friend character (real textured .glb!)
             self._draw_character(
-                witness[0],
-                witness[2],
+                friend_pos[0],
+                friend_pos[2],
                 face_pos=player_pos,
-                mesh=w_mesh,
-                tint=w_tints[idx % len(w_tints)],
-                aura=w_aura,
+                mesh=self._mesh_villager,
+                height=1.85,
+                tint=(0.88, 0.98, 1.0, 1.0),
+                aura=AURA_RGB["friend"],
                 fear_vision=fear_vision,
-                bob=math.sin(ticks_s * 2.4 + idx) * 0.025,
+                ticks_s=ticks_s,
+                gesture=1.0 if outcome == "awakening" else 0.0,
             )
-            if is_active and outcome == "in_progress":
-                pt = self._project_to_screen(proj, view, (witness[0], 2.4, witness[2]))
-                if pt is not None:
-                    w_lbl = "[!] CONFRONTAR [E]" if st == "clue_found" else "[!] TESTIGO [E]"
-                    w_col = (90, 245, 180) if st == "clue_found" else (255, 210, 90)
-                    screen_markers.append((pt[0], pt[1], w_lbl, w_col))
 
-        # Real 3D Bengal Tiger (3 stages of materialization!)
-        self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
+            self._draw_townsfolk(
+                townsfolk, player_pos, proj, view, fear_vision, ticks_s, screen_markers
+            )
+
+            # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
+            active_sector_id = next(
+                (sid for sid, _, _, _, _ in layouts if sector_states.get(sid, "pending") in ("pending", "clue_found")),
+                None,
+            )
+            if outcome == "awakening":
+                pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
+                if pt is not None:
+                    screen_markers.append((pt[0], pt[1], "[!] AMIGO [E]", (90, 235, 245)))
+
+            for idx, (sector_id, lantern, clue, decoy, witness) in enumerate(layouts):
+                st = sector_states.get(sector_id, "pending")
+                is_active = sector_id == active_sector_id
+                lcol = STATE_COLORS.get(st, (1.0, 0.8, 0.3))
+                lantern_emissive = 1.55 if is_active else 0.45
+
+                self._draw_box(lantern[0], 2.2, lantern[2], 0.22, 4.4, 0.22, (0.28, 0.22, 0.18, 1.0))
+                if self._mesh_lantern:
+                    lm = glm.translate(glm.mat4(1.0), glm.vec3(lantern[0], 3.7, lantern[2]))
+                    self._draw_mesh_parts(self._mesh_lantern, lm, emissive=0.25)
+                self._draw_box(lantern[0], 4.25, lantern[2], 0.35, 0.45, 0.35, (*lcol, 1.0), emissive=lantern_emissive)
+
+                if st == "pending":
+                    for obj_pos, is_real in ((clue, True), (decoy, False)):
+                        self._draw_clue_prop(
+                            sector_id, obj_pos, is_real=is_real, fear_vision=fear_vision, ticks_s=ticks_s
+                        )
+                    if is_active and outcome == "in_progress":
+                        for obj_pos, is_real in ((clue, True), (decoy, False)):
+                            if fear_vision or math.hypot(obj_pos[0] - player_pos[0], obj_pos[2] - player_pos[2]) < 7.0:
+                                pt = self._project_to_screen(proj, view, (obj_pos[0], 1.45, obj_pos[2]))
+                                if pt is not None:
+                                    lbl = "[E] PISTA BRILLANTE" if (fear_vision and is_real) else "[E] EXAMINAR"
+                                    col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
+                                    screen_markers.append((pt[0], pt[1], lbl, col))
+
+                w_mesh = self._mesh_judge if idx in (0, 2) else self._mesh_villager
+                w_tints = [
+                    (1.0, 0.90, 0.72, 1.0),
+                    (0.95, 0.76, 0.76, 1.0),
+                    (0.78, 0.74, 0.95, 1.0),
+                ]
+                w_aura = (0.22, 0.92, 0.98) if st == "debunked" else AURA_RGB.get(sector_id, (1.0, 0.3, 0.3))
+                self._draw_character(
+                    witness[0],
+                    witness[2],
+                    face_pos=player_pos,
+                    mesh=w_mesh,
+                    height=1.92 if idx in (0, 2) else 1.85,
+                    tint=w_tints[idx % len(w_tints)],
+                    aura=w_aura,
+                    fear_vision=fear_vision,
+                    ticks_s=ticks_s + idx * 1.7,
+                    gesture=self._witness_gesture(st, is_active, witness, player_pos, ticks_s),
+                    tremble=0.035 if st == "panicked" else 0.0,
+                )
+                if is_active and outcome == "in_progress":
+                    pt = self._project_to_screen(proj, view, (witness[0], 2.4, witness[2]))
+                    if pt is not None:
+                        w_lbl = "[!] CONFRONTAR [E]" if st == "clue_found" else "[!] TESTIGO [E]"
+                        w_col = (90, 245, 180) if st == "clue_found" else (255, 210, 90)
+                        screen_markers.append((pt[0], pt[1], w_lbl, w_col))
+
+            # Real 3D Bengal Tiger (3 stages of materialization!)
+            self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
+
+        self._render_shadow_map(player_pos, draw_world)
+        self._fbo.use()
+        self._set_blobs(
+            layouts, friend_pos, tiger_pos if tiger_stage >= 2 else None, townsfolk
+        )
+        draw_world()
 
         # GPU Floating Particles (night embers / dawn golden motes)
         self.ctx.depth_mask = False
@@ -910,8 +948,142 @@ class ModernGLStoryRenderer:
         sy = (1.0 - (ndc_y * 0.5 + 0.5)) * self.height
         return (sx, sy)
 
+    def _render_shadow_map(
+        self, player_pos: tuple[float, float, float], draw_world: Callable[[], None]
+    ) -> None:
+        """Depth pass from the moon, centred slightly ahead of the player."""
+        center = glm.vec3(0.0, 0.0, round(player_pos[2] - 6.0))
+        eye = center + glm.normalize(glm.vec3(*MOON_LIGHT_DIR)) * 60.0
+        light_vp = glm.ortho(-30.0, 30.0, -30.0, 30.0, 10.0, 120.0) * glm.lookAt(
+            eye, center, glm.vec3(0, 1, 0)
+        )
+        self._shadow_prog["u_light_vp"].write(_mat4_bytes(light_vp))
+        self._scene_prog["u_light_vp"].write(_mat4_bytes(light_vp))
+        self._shadow_fbo.use()
+        self._shadow_fbo.clear(depth=1.0)
+        self._shadow_pass = True
+        draw_world()
+        self._shadow_pass = False
+        self._shadow_tex.use(1)
+        self._scene_prog["u_tex"].value = 0
+        self._scene_prog["u_shadow_map"].value = 1
+
+    def _set_blobs(
+        self,
+        layouts: list[
+            tuple[
+                str,
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+                tuple[float, float, float],
+            ]
+        ],
+        friend_pos: tuple[float, float, float],
+        tiger_pos: tuple[float, float, float] | None,
+        townsfolk: Sequence[TownspersonView],
+    ) -> None:
+        blobs = [(friend_pos[0], friend_pos[2], 0.65)]
+        blobs += [(person.x, person.z, 0.6) for person in townsfolk]
+        for _, _, clue, decoy, witness in layouts:
+            blobs += [(witness[0], witness[2], 0.65), (clue[0], clue[2], 0.6), (decoy[0], decoy[2], 0.6)]
+        blobs += [(x, z, 0.8) for x, z in BARREL_SPOTS]
+        blobs += [(-3.5, 16.0, 1.0), (3.5, 16.0, 1.0)]
+        if tiger_pos is not None:
+            blobs.append((tiger_pos[0], tiger_pos[2], 2.0))
+        blobs = blobs[:MAX_BLOBS]
+        count = len(blobs)
+        blobs += [(0.0, 0.0, 1.0)] * (MAX_BLOBS - count)
+        self._scene_prog["u_blobs"].value = blobs
+        self._scene_prog["u_blob_count"].value = count
+
+    def _draw_townsfolk(
+        self,
+        townsfolk: Sequence[TownspersonView],
+        player_pos: tuple[float, float, float],
+        proj: glm.mat4,
+        view: glm.mat4,
+        fear_vision: bool,
+        ticks_s: float,
+        screen_markers: list[tuple[float, float, str, tuple[int, int, int]]],
+    ) -> None:
+        for idx, person in enumerate(townsfolk):
+            mesh = self._mesh_crowd_judge if person.variant else self._mesh_crowd_villager
+            self._draw_character(
+                person.x,
+                person.z,
+                face_pos=player_pos,
+                mesh=mesh,
+                height=1.80 if person.variant else 1.74,
+                tint=CROWD_TINTS[idx % len(CROWD_TINTS)],
+                aura=(0.95, 0.70, 0.30),
+                fear_vision=fear_vision,
+                ticks_s=ticks_s + idx * 0.77,
+                walk=person.walk,
+                phase=person.phase,
+                gesture=person.gesture,
+                heading=person.heading,
+            )
+            near = math.hypot(person.x - player_pos[0], person.z - player_pos[2]) < 12.0
+            if person.speech and near and not self._shadow_pass:
+                pt = self._project_to_screen(proj, view, (person.x, 2.25, person.z))
+                if pt is not None:
+                    screen_markers.append((pt[0], pt[1], person.speech, (240, 232, 205)))
+
+    def _draw_sky(
+        self,
+        proj: glm.mat4,
+        view: glm.mat4,
+        horizon: tuple[float, float, float],
+        zenith: tuple[float, float, float],
+        moon_col: tuple[float, float, float],
+        stars: float,
+        ticks_s: float,
+    ) -> None:
+        rotation_only = glm.mat4(glm.mat3(view))
+        self._sky_prog["u_inv_view_proj"].write(_mat4_bytes(glm.inverse(proj * rotation_only)))
+        self._sky_prog["u_horizon"].value = horizon
+        self._sky_prog["u_zenith"].value = zenith
+        self._sky_prog["u_moon_dir"].value = (0.22, 0.42, -0.88)
+        self._sky_prog["u_moon_col"].value = moon_col
+        self._sky_prog["u_stars"].value = stars
+        self._sky_prog["u_time"].value = ticks_s
+        self.ctx.disable(moderngl.DEPTH_TEST)
+        self._sky_vao.render(moderngl.TRIANGLES)
+        self.ctx.enable(moderngl.DEPTH_TEST)
+
+    def _draw_town(self) -> None:
+        """Static architecture: one draw call per material."""
+        identity = glm.mat4(1.0)
+        self._scene_prog["u_rim_power"].value = 0.0
+        self._scene_prog["u_uv_scale"].value = 1.0
+        textures = {"wall": self._tex_wall, "wood": self._tex_wood, "street": self._tex_street}
+        for material, vao in self._town:
+            texture = textures.get(material.texture) if material.texture else None
+            if texture is not None:
+                texture.use(0)
+            self._scene_prog["u_has_tex"].value = 0 if texture is None else 1
+            self._scene_prog["u_base_color"].value = (*material.color, 1.0)
+            self._scene_prog["u_emissive"].value = material.emissive
+            self._emit(vao, identity)
+
+    def _draw_lantern_garlands(self, ticks_s: float) -> None:
+        """Paper lanterns swinging from the baked ropes."""
+        # Hanging lights cast no useful shadow and are expensive to draw twice.
+        if not self._mesh_red_lantern or self._shadow_pass:
+            return
+        for row_z in GARLAND_ROWS:
+            for x, y in rope_points()[2:-2:2]:
+                swing = math.sin(ticks_s * 1.7 + row_z + x) * 0.09
+                m = glm.translate(glm.mat4(1.0), glm.vec3(x, y, row_z))
+                m = glm.rotate(m, swing, glm.vec3(0, 0, 1))
+                m = glm.translate(m, glm.vec3(0.0, -0.68, 0.0))
+                m = glm.scale(m, glm.vec3(0.78, 0.78, 0.78))
+                self._draw_mesh_parts(self._mesh_red_lantern, m, tint=(1.0, 0.35, 0.22, 1.0), emissive=0.85)
+
     def _draw_clue_prop(
         self,
+        sector_id: str,
         pos: tuple[float, float, float],
         *,
         is_real: bool,
@@ -920,23 +1092,44 @@ class ModernGLStoryRenderer:
     ) -> None:
         cx, _, cz = pos
         glow = fear_vision and is_real
-        if self._mesh_barrel:
-            bm = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
-            bm = glm.scale(bm, glm.vec3(0.75, 0.75, 0.75))
-            self._draw_mesh_parts(
-                self._mesh_barrel,
-                bm,
-                tint=(0.35, 1.0, 0.95, 1.0) if glow else (0.85, 0.78, 0.70, 1.0),
-                emissive=0.55 if glow else 0.04,
-                rim_color=(0.2, 1.0, 0.95) if glow else (0.0, 0.0, 0.0),
-                rim_power=2.0 if glow else 0.0,
-            )
-        else:
-            self._draw_box(cx, 0.4, cz, 0.55, 0.55, 0.55, (0.3, 1.0, 0.9, 1.0) if glow else (0.6, 0.55, 0.5, 1.0))
+        # Turn each object towards the middle of the street.
+        model = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
+        model = glm.rotate(model, 0.35 if cx < 0 else -0.35, glm.vec3(0, 1, 0))
+        model = glm.scale(model, glm.vec3(1.2, 1.2, 1.2))
+        textures = {"wall": self._tex_wall, "wood": self._tex_wood, "street": self._tex_street}
+        self._scene_prog["u_uv_scale"].value = 1.0
+        self._scene_prog["u_rim_color"].value = (0.2, 1.0, 0.95)
+        self._scene_prog["u_rim_power"].value = 1.6 if glow else 0.0
+        for material, mesh in self._clue_props.get((sector_id, is_real), []):
+            texture = textures.get(material.texture) if material.texture else None
+            if texture is not None:
+                texture.use(0)
+            self._scene_prog["u_has_tex"].value = 0 if texture is None else 1
+            self._scene_prog["u_base_color"].value = (*material.color, 1.0)
+            self._scene_prog["u_emissive"].value = material.emissive + (0.45 if glow else 0.0)
+            self._emit(mesh, model)
         if glow:
             # Vertical translucent cyan Fear Vision light beacon rising from the real clue
-            pulse = 0.22 + 0.12 * math.sin(ticks_s * 5.0)
-            self._draw_box(cx, 1.8, cz, 0.14, 3.2, 0.14, (0.2, 1.0, 0.95, pulse), emissive=1.4)
+            pulse = 0.18 + 0.10 * math.sin(ticks_s * 5.0)
+            self._draw_box(cx, 3.2, cz, 0.12, 2.6, 0.12, (0.2, 1.0, 0.95, pulse), emissive=1.4)
+
+    @staticmethod
+    def _witness_gesture(
+        state: str,
+        is_active: bool,
+        witness: tuple[float, float, float],
+        player_pos: tuple[float, float, float],
+        ticks_s: float,
+    ) -> float:
+        """Witnesses argue with their arm while their accusation is still alive."""
+        if state == "panicked":
+            return 1.3
+        if state == "debunked" or not is_active:
+            return 0.0
+        near = math.hypot(witness[0] - player_pos[0], witness[2] - player_pos[2]) < 9.0
+        if not near:
+            return 0.0
+        return max(0.0, min(1.0, 0.65 + math.sin(ticks_s * 1.3)))
 
     def _draw_character(
         self,
@@ -945,20 +1138,33 @@ class ModernGLStoryRenderer:
         *,
         face_pos: tuple[float, float, float],
         mesh: list[_GpuPart],
+        height: float,
         tint: tuple[float, float, float, float],
         aura: tuple[float, float, float],
         fear_vision: bool,
-        bob: float,
+        ticks_s: float,
+        walk: float = 0.0,
+        phase: float = 0.0,
+        gesture: float = 0.0,
+        tremble: float = 0.0,
+        heading: float | None = None,
     ) -> None:
-        yaw = math.atan2(face_pos[0] - x, face_pos[2] - z)
+        yaw = heading if heading is not None else math.atan2(face_pos[0] - x, face_pos[2] - z)
         rim_c = aura if fear_vision else (0.0, 0.0, 0.0)
         rim_p = 1.9 if fear_vision else 0.0
-        if mesh:
-            cm = glm.translate(glm.mat4(1.0), glm.vec3(x, bob, z))
-            cm = glm.rotate(cm, yaw, glm.vec3(0, 1, 0))
-            self._draw_mesh_parts(mesh, cm, tint=tint, rim_color=rim_c, rim_power=rim_p)
-        else:
-            self._draw_box(x, 0.9 + bob, z, 0.65, 1.8, 0.48, (*aura, 1.0), rim_color=rim_c, rim_power=rim_p)
+        if not mesh:
+            self._draw_box(x, 0.9, z, 0.65, 1.8, 0.48, (*aura, 1.0), rim_color=rim_c, rim_power=rim_p)
+            return
+        bob = abs(math.cos(phase)) * 0.05 * walk
+        cm = glm.translate(glm.mat4(1.0), glm.vec3(x + math.sin(ticks_s * 31.0) * tremble, bob, z))
+        cm = glm.rotate(cm, yaw, glm.vec3(0, 1, 0))
+        # Idle weight shift keeps standing characters from looking frozen.
+        cm = glm.rotate(cm, math.sin(ticks_s * 0.9) * 0.025 * (1.0 - walk), glm.vec3(0, 0, 1))
+        self._set_rig(
+            enabled=True, height=height, walk=walk, phase=phase, gesture=gesture, time=ticks_s
+        )
+        self._draw_mesh_parts(mesh, cm, tint=tint, rim_color=rim_c, rim_power=rim_p)
+        self._set_rig(enabled=False)
 
     def _draw_tiger(
         self,
@@ -970,13 +1176,23 @@ class ModernGLStoryRenderer:
         tx, _, tz = pos
         yaw = math.atan2(player_pos[0] - tx, player_pos[2] - tz)
         if stage == 1:
-            # Glowing amber eyes in distant fog
+            # Glowing amber eyes in distant fog, blinking now and then
+            if ticks_s % 4.3 < 0.16:
+                return
             self._draw_box(tx - 0.25, 1.35, tz, 0.16, 0.10, 0.12, (1.0, 0.85, 0.2, 1.0), emissive=1.8)
             self._draw_box(tx + 0.25, 1.35, tz, 0.16, 0.10, 0.12, (1.0, 0.85, 0.2, 1.0), emissive=1.8)
             return
 
-        tm = glm.translate(glm.mat4(1.0), glm.vec3(tx, 0.0, tz))
+        galloping = stage >= 3
+        leap = abs(math.sin(ticks_s * 7.0)) * 0.28 if galloping else 0.0
+        tm = glm.translate(glm.mat4(1.0), glm.vec3(tx, leap, tz))
         tm = glm.rotate(tm, yaw, glm.vec3(0, 1, 0))
+        if galloping:
+            # Rock the body along its spine so every bound has weight.
+            tm = glm.rotate(tm, math.sin(ticks_s * 14.0) * 0.11, glm.vec3(1, 0, 0))
+        else:
+            breath = 1.0 + math.sin(ticks_s * 2.0) * 0.025
+            tm = glm.scale(tm, glm.vec3(breath, breath, 1.0))
         if self._mesh_tiger:
             if stage == 2:
                 self._draw_mesh_parts(
@@ -989,14 +1205,18 @@ class ModernGLStoryRenderer:
                 )
             else:
                 pulse = 0.85 + 0.15 * math.sin(ticks_s * 8.0)
+                self._set_rig(
+                    enabled=True, quadruped=True, height=1.55, walk=1.0, phase=ticks_s * 14.0
+                )
                 self._draw_mesh_parts(
                     self._mesh_tiger,
                     tm,
                     tint=(1.0, 0.92, 0.88, 1.0),
-                    emissive=0.12 * pulse,
-                    rim_color=(1.0, 0.42, 0.12),
-                    rim_power=2.2,
+                    emissive=0.10 * pulse,
+                    rim_color=(0.75, 0.18, 0.05),
+                    rim_power=4.5,
                 )
+                self._set_rig(enabled=False)
         else:
             self._draw_box(tx, 1.0, tz, 1.4, 1.2, 2.2, (0.9, 0.35, 0.1, 1.0), emissive=0.3)
 
@@ -1033,6 +1253,9 @@ class ModernGLStoryRenderer:
         screen_markers: list[tuple[float, float, str, tuple[int, int, int]]],
     ) -> None:
         self._hud_surface.fill((0, 0, 0, 0))
+        self._remaining_sec = remaining_sec
+        self._debunked, self._total = debunked_count, total_sectors
+        self._voices = belief_voices
         cx, cy = self.width // 2, self.height // 2
 
         if not started:
@@ -1046,7 +1269,9 @@ class ModernGLStoryRenderer:
                     pygame.draw.rect(pill, (10, 12, 22, 200), pill.get_rect(), border_radius=8)
                     pygame.draw.rect(pill, (*mcol, 190), pill.get_rect(), 1, border_radius=8)
                     pill.blit(ms, (8, 4))
-                    self._hud_surface.blit(pill, (int(mx - pad_w * 0.5), int(my - pad_h * 0.5)))
+                    # Keep labels below the top bar and the objective line.
+                    top = max(92, int(my - pad_h * 0.5))
+                    self._hud_surface.blit(pill, (int(mx - pad_w * 0.5), top))
 
             self._draw_top_bar(
                 belief_voices, remaining_sec, debunked_count, total_sectors, fear_vision
@@ -1061,7 +1286,7 @@ class ModernGLStoryRenderer:
 
             if outcome == "climax_chase":
                 warn = f"¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE! ({climax_remaining_sec:0.1f}s)"
-                w_surf = self._font_lg.render(warn, True, (255, 75, 75))
+                w_surf = fit_text(self._font_lg, warn, (255, 75, 75), self.width - 80)
                 self._hud_surface.blit(w_surf, ((self.width - w_surf.get_width()) // 2, 86))
 
             # Reactive crosshair
@@ -1078,11 +1303,28 @@ class ModernGLStoryRenderer:
             if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
                 self._draw_ending_screen(cx, cy, outcome)
 
+        if self._paused:
+            self._draw_pause_screen(cy)
+
         raw = pygame.image.tobytes(self._hud_surface, "RGBA", True)
         self._hud_tex.write(raw)
         self._hud_tex.use(0)
         self._hud_prog["u_hud"].value = 0
         self._hud_vao.render(moderngl.TRIANGLES)
+
+    def _draw_pause_screen(self, cy: int) -> None:
+        shade = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        shade.fill((8, 9, 16, 190))
+        self._hud_surface.blit(shade, (0, 0))
+        rows = (
+            (self._font_lg, "PAUSA", (255, 210, 110), -110),
+            (self._font_md, "[ESC] Continuar    [R] Reiniciar    [Q] Salir", (240, 240, 245), -30),
+            (self._font_sm, "WASD mover · Shift correr · Mouse mirar", (190, 195, 215), 40),
+            (self._font_sm, "F Vista del Miedo · E examinar y hablar · 1 / 2 responder", (190, 195, 215), 72),
+        )
+        for font, text, color, offset in rows:
+            surface = font.render(text, True, color)
+            self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, cy + offset))
 
     def _draw_title_screen(self, cx: int, cy: int) -> None:
         if self._title_art is not None:
@@ -1094,7 +1336,9 @@ class ModernGLStoryRenderer:
             self._hud_surface.fill((10, 11, 20, 235))
 
         title = self._font_lg.render("CHENGHU", True, (255, 210, 110))
-        sub = self._font_md.render("Tres personas hacen un tigre · Sān rén chéng hǔ", True, (225, 215, 195))
+        sub = self._font_pinyin.render(
+            "Tres personas hacen un tigre · Sān rén chéng hǔ", True, (225, 215, 195)
+        )
         self._hud_surface.blit(title, ((self.width - title.get_width()) // 2, cy - 200))
         self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy - 145))
 
@@ -1129,7 +1373,7 @@ class ModernGLStoryRenderer:
         v_tag = "  ·  VISTA DEL MIEDO" if fear else ""
         txt = f"{mins:02d}:{secs:02d}   |   TIGRE: {stages.get(voices, '3/3')}   |   VERDAD: {debunked}/{total}{v_tag}"
         self._hud_surface.blit(self._font_sm.render(txt, True, (245, 240, 230)), (24, 15))
-        ctrl = "WASD + Shift | F Vista Miedo | E Interactuar | F3 Debug | R Reiniciar"
+        ctrl = "WASD + Shift | F Vista Miedo | E Interactuar | ESC Pausa"
         cs = self._font_xs.render(ctrl, True, (175, 180, 200))
         self._hud_surface.blit(cs, (self.width - cs.get_width() - 22, 17))
 
@@ -1208,7 +1452,7 @@ class ModernGLStoryRenderer:
             )
             text_x = x0 + 210
 
-        header = self._font_sm.render(lines[0], True, border_rgb)
+        header = fit_text(self._font_sm, lines[0], border_rgb, x0 + w - text_x - 24)
         self._hud_surface.blit(header, (text_x, y0 + 20))
         if len(lines) > 1:
             body = lines[1]
@@ -1227,17 +1471,13 @@ class ModernGLStoryRenderer:
             opt1 = lines[2]
             opt2 = lines[3] if len(lines) > 3 else "[2] Ignorar el rumor"
             card_w = max(80, min(460, (w - (text_x - x0) - 44) // 2))
-            c1 = pygame.Surface((card_w, 54), pygame.SRCALPHA)
-            pygame.draw.rect(c1, (18, 72, 84, 220), c1.get_rect(), border_radius=8)
-            pygame.draw.rect(c1, (80, 235, 240, 210), c1.get_rect(), 2, border_radius=8)
-            c1.blit(self._font_xs.render(opt1, True, (235, 255, 255)), (12, 17))
-            self._hud_surface.blit(c1, (text_x, y0 + 124))
-
-            c2 = pygame.Surface((card_w, 54), pygame.SRCALPHA)
-            pygame.draw.rect(c2, (78, 28, 36, 220), c2.get_rect(), border_radius=8)
-            pygame.draw.rect(c2, (240, 110, 110, 200), c2.get_rect(), 2, border_radius=8)
-            c2.blit(self._font_xs.render(opt2, True, (255, 235, 235)), (12, 17))
-            self._hud_surface.blit(c2, (text_x + card_w + 18, y0 + 124))
+            # Both answers look alike on purpose: the colour must not give it away.
+            for column, text in enumerate((opt1, opt2)):
+                choice = pygame.Surface((card_w, 54), pygame.SRCALPHA)
+                pygame.draw.rect(choice, (38, 36, 58, 225), choice.get_rect(), border_radius=8)
+                pygame.draw.rect(choice, (228, 196, 128, 210), choice.get_rect(), 2, border_radius=8)
+                choice.blit(fit_text(self._font_xs, text, (250, 244, 232), card_w - 24), (12, 17))
+                self._hud_surface.blit(choice, (text_x + column * (card_w + 18), y0 + 124))
 
     def _draw_bottom_banner(self, lines: list[str]) -> None:
         h = 26 + len(lines) * 30
@@ -1247,7 +1487,7 @@ class ModernGLStoryRenderer:
         y0 = self.height - h - 24
         self._hud_surface.blit(box, (80, y0))
         for idx, line in enumerate(lines):
-            s = self._font_sm.render(line, True, (245, 236, 210))
+            s = fit_text(self._font_sm, line, (245, 236, 210), self.width - 210)
             self._hud_surface.blit(s, (104, y0 + 14 + idx * 30))
 
     def _draw_ending_screen(self, cx: int, cy: int, outcome: str) -> None:
@@ -1277,12 +1517,20 @@ class ModernGLStoryRenderer:
             ),
         }
         title, lesson, color = endings[outcome]
-        ts = self._font_lg.render(title, True, color)
-        ls = self._font_md.render(lesson, True, (240, 240, 245))
-        sub = self._font_sm.render("Pulsa [R] para Reiniciar  |  [ESC] para Salir", True, (185, 190, 210))
+        room = self.width - 80
+        ts = fit_text(self._font_lg, title, color, room)
+        ls = fit_text(self._font_md, lesson, (240, 240, 245), room)
+        elapsed = int(max(0.0, 300.0 - self._remaining_sec))
+        score = (
+            f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
+            f"Voces del rumor: {self._voices}/3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
+        )
+        ss = fit_text(self._font_sm, score, (228, 196, 128), room)
+        self._hud_surface.blit(ss, ((self.width - ss.get_width()) // 2, cy + 48))
+        sub = self._font_sm.render("Pulsa [R] para Reiniciar  |  [Q] para Salir", True, (185, 190, 210))
         self._hud_surface.blit(ts, ((self.width - ts.get_width()) // 2, cy - 65))
         self._hud_surface.blit(ls, ((self.width - ls.get_width()) // 2, cy))
-        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 72))
+        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 100))
 
     def close(self) -> None:
         pygame.quit()

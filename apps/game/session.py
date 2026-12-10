@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+import random
 from dataclasses import dataclass
 
 from modules.archive.public import MatchArchivePort
@@ -32,6 +34,7 @@ class ActiveDialogue:
     option_1_text: str
     option_2_text: str
     has_clue: bool
+    truth_option: int = 1
 
 
 class GameSession:
@@ -45,6 +48,7 @@ class GameSession:
         skip_awakening: bool = False,
         audio: AudioPort | None = None,
         archive: MatchArchivePort | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self._clock = clock
         self._bus = EventBus()
@@ -53,6 +57,8 @@ class GameSession:
         self._audio: AudioPort = audio or NullAudioAdapter()
         self._archive: MatchArchivePort | None = archive
         self.started = started
+        # Without an RNG the truthful answer is always option 1 (deterministic tests).
+        self._rng = rng
         self.active_dialogue: ActiveDialogue | None = None
         self._announced_sectors: set[SectorId] = set()
         self.status_banner: str = (
@@ -72,6 +78,7 @@ class GameSession:
         self.started = True
         self._last_step_time = self._clock.now()
         self._rumor.reset_clock()
+        self._audio.start_ambience()
         self._audio.play_cue("awakening_friend")
 
     def _finish_awakening(self) -> None:
@@ -80,6 +87,15 @@ class GameSession:
         self._audio.play_cue("guide_start")
         self.status_banner = (
             "Avanza al Puesto de Sedas. Pulsa [F] (Vista del Miedo) para hallar la prueba [E]."
+        )
+
+    @property
+    def is_over(self) -> bool:
+        return self._rumor.snapshot().outcome in (
+            GameOutcome.VICTORY_FULL,
+            GameOutcome.VICTORY_BITTER,
+            GameOutcome.DEFEAT_CAUGHT,
+            GameOutcome.DEFEAT_TIMEOUT,
         )
 
     def toggle_fear_vision(self) -> None:
@@ -135,6 +151,13 @@ class GameSession:
             return
 
         snap = self._rumor.update()
+        if snap.outcome in (
+            GameOutcome.AWAKENING,
+            GameOutcome.IN_PROGRESS,
+            GameOutcome.CLIMAX_CHASE,
+        ):
+            self._world.step_crowd(dt, snap.belief_voices)
+
         if snap.outcome == GameOutcome.AWAKENING:
             self._world.step_awakening(dt)
             self._world.look(dyaw, dpitch)
@@ -150,7 +173,10 @@ class GameSession:
 
         if self.active_dialogue is None:
             self._world.look(dyaw, dpitch)
+            stride = self._stride()
             self._world.move(forward, strafe, dt, sprint=sprint)
+            if self._stride() != stride:
+                self._audio.play_cue("footstep")
             if snap.outcome == GameOutcome.IN_PROGRESS:
                 self._check_proximity_callouts(snap)
 
@@ -160,6 +186,10 @@ class GameSession:
                 self._rumor.mark_caught_by_tiger()
             elif escaped:
                 self._rumor.mark_escaped_gate()
+
+    def _stride(self) -> int:
+        """Index of the current step, derived from the head-bob cycle."""
+        return int(self._world.snapshot().player.bob_phase // math.pi)
 
     def _check_proximity_callouts(self, snap: RumorSnapshot) -> None:
         wsnap = self._world.snapshot()
@@ -194,6 +224,10 @@ class GameSession:
 
         target = self.nearest_target()
         if target is None or target.sector_id is None:
+            line = self._world.talk_to_townsperson(snap.belief_voices)
+            if line is not None:
+                self._audio.play_cue("townsfolk_talk")
+                self.status_banner = f'Vecino: "{line}"'
             return
 
         sector_id = SectorId(target.sector_id)
@@ -211,22 +245,27 @@ class GameSession:
             if sector_id not in self._announced_sectors:
                 self._announced_sectors.add(sector_id)
                 self._audio.play_cue(f"witness_{sector_id.value}")
+            truth_option = 1 if self._rng is None else self._rng.choice((1, 2))
+            options = (sector.option_truth_text, sector.option_wrong_text)
+            if truth_option == 2:
+                options = options[::-1]
             self.active_dialogue = ActiveDialogue(
                 sector_id=sector_id,
                 sector_name=sector.name,
                 aura_label=sector.aura_label,
                 witness_claim=sector.witness_claim,
-                option_1_text=sector.option_truth_text,
-                option_2_text=sector.option_wrong_text,
+                option_1_text=options[0],
+                option_2_text=options[1],
                 has_clue=has_clue,
+                truth_option=truth_option,
             )
 
     def choose_dialogue_option(self, option: int) -> None:
-        if not self.started or self.active_dialogue is None:
+        if not self.started or self.active_dialogue is None or option not in (1, 2):
             return
         dlg = self.active_dialogue
         self.active_dialogue = None
-        if option == 1:
+        if option == dlg.truth_option:
             self._rumor.confront_witness(dlg.sector_id, present_evidence=True)
             if self._rumor.sector_state(dlg.sector_id).value == "debunked":
                 self.status_banner = f"¡{dlg.sector_name} calmado! Avanza por la calle."
@@ -234,7 +273,7 @@ class GameSession:
                 self.status_banner = (
                     "¡Acusaste sin prueba! El testigo entró en pánico y alimentó al Tigre."
                 )
-        elif option == 2:
+        else:
             self._rumor.confront_witness(dlg.sector_id, present_evidence=False)
             self.status_banner = "¡Seguiste la corriente al miedo! El Tigre tomó más forma."
 
@@ -284,6 +323,8 @@ class GameSession:
                 TargetKind.WITNESS: "Hablar con TESTIGO",
             }
             return [f"Pulsa [E] para: {labels.get(target.kind, 'Interactuar')}", self.status_banner]
+        if self._world.has_townsperson_nearby():
+            return ["Pulsa [E] para: Escuchar al vecino", self.status_banner]
         return [self.status_banner]
 
     def snapshots(self) -> tuple[RumorSnapshot, WorldSnapshot]:
