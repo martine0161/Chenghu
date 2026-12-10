@@ -93,13 +93,15 @@ def _open_first_dialogue(session: GameSession) -> None:
 def test_correct_answer_position_is_shuffled_and_still_resolves_the_scene() -> None:
     positions = set()
     for seed in range(30):
-        session = GameSession(clock=FakeClock(), skip_awakening=True, rng=random.Random(seed))
+        clock = FakeClock()
+        session = GameSession(clock=clock, skip_awakening=True, rng=random.Random(seed))
         _open_first_dialogue(session)
         for _question in range(2):
             dialogue = session.active_dialogue
             assert dialogue is not None
             position = next(i for i, a in enumerate(dialogue.answers, start=1) if a.correct)
             positions.add(position)
+            clock.advance(1.1)
             session.choose_dialogue_option(position)
 
         assert session.snapshots()[0].debunked_count == 1

@@ -30,6 +30,8 @@ from packages.contracts import EndingType, MatchResultCreate
 
 QUESTION_SEC = 15.0
 FLASH_SEC = 1.8
+# After picking an answer the options move, so a double press would pick one blind.
+ANSWER_LOCK_SEC = 1.0
 ENDINGS = (
     GameOutcome.VICTORY_FULL,
     GameOutcome.VICTORY_BITTER,
@@ -49,6 +51,7 @@ class ActiveDialogue:
     witness_line: str
     answers: list[Answer]
     deadline: float
+    clue: str
     reaction: str = ""
 
 
@@ -75,6 +78,7 @@ class GameSession:
         # Without an RNG the answers keep the script order (deterministic tests).
         self._rng = rng
         self.active_dialogue: ActiveDialogue | None = None
+        self._answers_open_at = clock.now()
         self._announced_sectors: set[SectorId] = set()
         self.mistakes: list[str] = []
         self._mistake_cause = ""
@@ -120,7 +124,7 @@ class GameSession:
         self._audio.play_cue("fear_vision_on" if enabled else "fear_vision_off")
 
     def _on_belief_escalated(self, event: BeliefEscalated) -> None:
-        self.mistakes.append(self._mistake_cause or "pasaron 2 minutos sin desmentir a nadie")
+        self.mistakes.append(self._mistake_cause or "pasaron 2 minutos sin ningún avance")
         self._mistake_cause = ""
         self._world.set_tiger_stage(event.voices)
         self._audio.set_tension(event.voices)
@@ -214,7 +218,9 @@ class GameSession:
         return int(self._world.snapshot().player.bob_phase // math.pi)
 
     def _check_proximity_callouts(self, snap: RumorSnapshot) -> None:
-        if self._audio.is_voice_playing():
+        # A callout replaces the banner, which may be holding a clue the player is reading.
+        clue_pending = any(s.state.value == "clue_found" for s in snap.sectors.values())
+        if self._audio.is_voice_playing() or clue_pending:
             return
         wsnap = self._world.snapshot()
         for layout in wsnap.layouts:
@@ -222,7 +228,7 @@ class GameSession:
             if sid in self._announced_sectors:
                 continue
             info = snap.sectors[sid]
-            if info.state.value not in ("pending", "clue_found"):
+            if info.state.value != "pending":
                 continue
             if wsnap.player.pos.distance_xz(layout.witness_pos) <= 10.5:
                 self._announced_sectors.add(sid)
@@ -287,12 +293,16 @@ class GameSession:
             witness_line=question.witness_line,
             answers=answers,
             deadline=self._clock.now() + QUESTION_SEC,
+            clue=self._rumor.snapshot().sectors[sector_id].clue_text,
         )
 
     def choose_dialogue_option(self, option: int) -> None:
         dialogue = self.active_dialogue
         if not self.started or dialogue is None or not 1 <= option <= len(dialogue.answers):
             return
+        if self._clock.now() < self._answers_open_at:
+            return
+        self._answers_open_at = self._clock.now() + ANSWER_LOCK_SEC
         answer = dialogue.answers[option - 1]
         if not answer.correct:
             dialogue.answers.remove(answer)

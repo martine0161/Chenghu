@@ -13,24 +13,28 @@ from shared.clock import FakeClock
 HEARTBEAT_CHANNEL = 1
 
 
-def _answer(session: GameSession, index: int, *, with_a_mistake: bool = False) -> None:
+def _answer(
+    session: GameSession, clock: FakeClock, index: int, *, with_a_mistake: bool = False
+) -> None:
     layout = session.snapshots()[1].layouts[index]
     session._world.teleport_player(Vec3(layout.clue_pos.x, 1.7, layout.clue_pos.z))
     session.interact()
     session._world.teleport_player(Vec3(layout.witness_pos.x, 1.7, layout.witness_pos.z + 1.0))
     session.interact()
     for key in ([2] if with_a_mistake else []) + [1, 1]:
+        clock.advance(1.1)
         session.choose_dialogue_option(key)
 
 
 def test_ending_with_two_voices_calms_the_tension() -> None:
     audio = NullAudioAdapter()
-    session = GameSession(clock=FakeClock(), skip_awakening=True, audio=audio)
-    _answer(session, 0, with_a_mistake=True)
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True, audio=audio)
+    _answer(session, clock, 0, with_a_mistake=True)
     assert audio.tension == 2
 
-    _answer(session, 1)
-    _answer(session, 2)
+    _answer(session, clock, 1)
+    _answer(session, clock, 2)
 
     assert session.snapshots()[0].outcome == GameOutcome.VICTORY_BITTER
     assert audio.tension == 1
