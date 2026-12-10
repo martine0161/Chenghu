@@ -218,22 +218,23 @@ class GameSession:
         return int(self._world.snapshot().player.bob_phase // math.pi)
 
     def _check_proximity_callouts(self, snap: RumorSnapshot) -> None:
-        # A callout replaces the banner, which may be holding a clue the player is reading.
-        clue_pending = any(s.state.value == "clue_found" for s in snap.sectors.values())
-        if self._audio.is_voice_playing() or clue_pending:
+        if self._audio.is_voice_playing():
             return
+        # The banner may be holding a clue the player is still reading: speak, but keep it.
+        clue_pending = any(s.state.value == "clue_found" for s in snap.sectors.values())
         wsnap = self._world.snapshot()
         for layout in wsnap.layouts:
             sid = SectorId(layout.sector_id)
             if sid in self._announced_sectors:
                 continue
             info = snap.sectors[sid]
-            if info.state.value != "pending":
+            if info.state.value not in ("pending", "clue_found"):
                 continue
             if wsnap.player.pos.distance_xz(layout.witness_pos) <= 10.5:
                 self._announced_sectors.add(sid)
                 self._audio.play_cue(f"witness_{sid.value}")
-                self.status_banner = f'{info.name}: "{info.witness_claim}"'
+                if not clue_pending:
+                    self.status_banner = f'{info.name}: "{info.witness_claim}"'
                 break
 
     def interact(self) -> None:
