@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections import Counter
 from dataclasses import dataclass
 
 from modules.archive.public import MatchArchivePort
@@ -355,7 +356,11 @@ class GameSession:
                 first = "PERDISTE porque no llegaste al portón a tiempo."
         else:
             return []
-        return [first, *(f"El rumor creció porque {cause}." for cause in self.mistakes)]
+        reasons = [
+            f"El rumor creció porque {cause}{f' ({times} veces)' if times > 1 else ''}."
+            for cause, times in Counter(self.mistakes).items()
+        ]
+        return [first, *reasons]
 
     def nearest_target(self) -> InteractableTarget | None:
         snap = self._rumor.snapshot()

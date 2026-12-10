@@ -49,6 +49,7 @@ def _hud_view(session: GameSession) -> HudView:
         pouncing=world.tiger.pounce_warning_sec > 0,
         gate_opens_in=world.tiger.gate_opens_in_sec,
         chase_time_left=rumor.climax_remaining_sec,
+        escape_wins=rumor.debunked_count > 0,
     )
 
 

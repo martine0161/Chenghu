@@ -26,6 +26,8 @@ TIGER_CHASE_SPEED = 5.6
 TIGER_CATCHUP_SPEED = 13.0
 TIGER_CATCHUP_DISTANCE = 9.0
 FOLLOW_DISTANCE = 3.0
+# After a catch the tiger stands here, facing the player, so it can be seen.
+CATCH_VIEW_DISTANCE = 3.0
 POUNCE_RANGE = 8.0
 POUNCE_WARNING_SEC = 0.75
 POUNCE_COOLDOWN_SEC = 1.8
@@ -344,10 +346,17 @@ class WorldState:
         yaw = math.radians(self.player.yaw_deg)
         rx, rz = -math.cos(yaw), math.sin(yaw)
         sideways = abs((self.player.pos.x - aim.x) * rx + (self.player.pos.z - aim.z) * rz)
-        tiger.pos = Vec3(aim.x, 0.0, aim.z)
         tiger.pounce_cooldown_sec = POUNCE_COOLDOWN_SEC
         tiger.stumble_sec = POUNCE_STUMBLE_SEC
-        return sideways < DODGE_DISTANCE
+        if sideways >= DODGE_DISTANCE:
+            tiger.pos = Vec3(aim.x, 0.0, aim.z)
+            return False
+        tiger.pos = Vec3(
+            self.player.pos.x + math.sin(yaw) * CATCH_VIEW_DISTANCE,
+            0.0,
+            self.player.pos.z + math.cos(yaw) * CATCH_VIEW_DISTANCE,
+        )
+        return True
 
     def _reached_gate(self) -> bool:
         """The whole mouth of the gate counts, not just its exact centre."""

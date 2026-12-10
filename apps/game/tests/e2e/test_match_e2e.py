@@ -164,3 +164,14 @@ def test_e2e_a_chase_that_lasts_too_long_does_not_claim_a_catch() -> None:
 
     assert _outcome(session) == GameOutcome.DEFEAT_CAUGHT
     assert session.ending_summary()[0] == "PERDISTE porque no llegaste al portón a tiempo."
+
+
+def test_e2e_two_mistakes_with_the_same_witness_are_told_once() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+    _interrogate(session, clock, 0, [2, 2])
+    _reach_open_gate(session, clock)
+
+    reasons = session.ending_summary()[1:]
+
+    assert reasons == ["El rumor creció porque respondiste mal a la vendedora de sedas (2 veces)."]
