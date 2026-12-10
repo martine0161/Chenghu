@@ -124,3 +124,15 @@ def test_moderngl_renderer_smoke_across_states_and_interrogation() -> None:
     finally:
         renderer.close()
         pygame.quit()
+
+
+def test_decimation_shrinks_characters_and_keeps_their_height() -> None:
+    path = GLB_DIR / "grab3d-judge" / "judge-light.glb"
+    full = load_glb_parts(path, target_height=1.92)
+    light = load_glb_parts(path, target_height=1.92, detail_cell=0.016)
+
+    full_count = sum(p.vertices.shape[0] for p in full)
+    light_count = sum(p.vertices.shape[0] for p in light)
+    assert 1000 < light_count < full_count * 0.4
+    heights = np.concatenate([p.vertices[:, 1] for p in light])
+    assert abs(float(heights.max() - heights.min()) - 1.92) < 0.05
