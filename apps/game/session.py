@@ -29,6 +29,8 @@ class ActiveDialogue:
     sector_name: str
     aura_label: str
     witness_claim: str
+    option_1_text: str
+    option_2_text: str
     has_clue: bool
 
 
@@ -52,6 +54,7 @@ class GameSession:
         self._archive: MatchArchivePort | None = archive
         self.started = started
         self.active_dialogue: ActiveDialogue | None = None
+        self._announced_sectors: set[SectorId] = set()
         self.status_banner: str = (
             'Amigo: "¿Qué haces tirado? ¿Un tigre?" — Pulsa [E] para levantarte y entrar al mercado.'
         )
@@ -74,8 +77,9 @@ class GameSession:
     def _finish_awakening(self) -> None:
         self._rumor.finish_awakening()
         self._world.stand_up()
+        self._audio.play_cue("guide_start")
         self.status_banner = (
-            "Activa Vista del Miedo [F] para ver auras y distinguir la prueba real [E]."
+            "Avanza al Puesto de Sedas. Pulsa [F] (Vista del Miedo) para hallar la prueba [E]."
         )
 
     def toggle_fear_vision(self) -> None:
@@ -147,6 +151,8 @@ class GameSession:
         if self.active_dialogue is None:
             self._world.look(dyaw, dpitch)
             self._world.move(forward, strafe, dt, sprint=sprint)
+            if snap.outcome == GameOutcome.IN_PROGRESS:
+                self._check_proximity_callouts(snap)
 
         if snap.outcome == GameOutcome.CLIMAX_CHASE:
             caught, escaped = self._world.step_climax(dt)
@@ -154,6 +160,21 @@ class GameSession:
                 self._rumor.mark_caught_by_tiger()
             elif escaped:
                 self._rumor.mark_escaped_gate()
+
+    def _check_proximity_callouts(self, snap: RumorSnapshot) -> None:
+        wsnap = self._world.snapshot()
+        for layout in wsnap.layouts:
+            sid = SectorId(layout.sector_id)
+            if sid in self._announced_sectors:
+                continue
+            info = snap.sectors[sid]
+            if info.state.value not in ("pending", "clue_found"):
+                continue
+            if wsnap.player.pos.distance_xz(layout.witness_pos) <= 10.5:
+                self._announced_sectors.add(sid)
+                self._audio.play_cue(f"witness_{sid.value}")
+                self.status_banner = f'{info.name}: "{info.witness_claim}"'
+                break
 
     def interact(self) -> None:
         if not self.started:
@@ -181,18 +202,22 @@ class GameSession:
             self._rumor.inspect_clue(sector_id)
             self._audio.play_cue("clue_found")
             self.status_banner = (
-                f"Prueba real: {sector.clue_text} -> Ahora habla con el testigo [E]."
+                f"Examinaste: {sector.clue_text} -> Ahora confronta al testigo [E]."
             )
         elif target.kind == TargetKind.DECOY:
-            self.status_banner = f"Señuelo: {sector.decoy_text}"
+            self.status_banner = f"Examinaste: {sector.decoy_text}"
         elif target.kind == TargetKind.WITNESS:
             has_clue = sector.state.value == "clue_found"
-            self._audio.play_cue(f"witness_{sector_id.value}")
+            if sector_id not in self._announced_sectors:
+                self._announced_sectors.add(sector_id)
+                self._audio.play_cue(f"witness_{sector_id.value}")
             self.active_dialogue = ActiveDialogue(
                 sector_id=sector_id,
                 sector_name=sector.name,
                 aura_label=sector.aura_label,
                 witness_claim=sector.witness_claim,
+                option_1_text=sector.option_truth_text,
+                option_2_text=sector.option_wrong_text,
                 has_clue=has_clue,
             )
 
@@ -241,14 +266,15 @@ class GameSession:
             ]
         if self.active_dialogue is not None:
             clue_note = (
-                "(Tienes la prueba real)"
+                "(Pista examinada)"
                 if self.active_dialogue.has_clue
-                else "(CUIDADO: ¡Aún no encontraste la prueba real!)"
+                else "(Aún no examinaste la pista brillante con [F])"
             )
             return [
                 f"{self.active_dialogue.sector_name} | {self.active_dialogue.aura_label}",
                 f'"{self.active_dialogue.witness_claim}" {clue_note}',
-                "[1] Mostrar prueba real    |    [2] Alimentar el miedo / Ignorar",
+                f"[1] {self.active_dialogue.option_1_text}",
+                f"[2] {self.active_dialogue.option_2_text}",
             ]
         target = self.nearest_target()
         if target is not None:

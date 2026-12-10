@@ -41,6 +41,8 @@ class SectorInfo:
     clue_text: str
     decoy_text: str
     witness_claim: str
+    option_truth_text: str = "Presentar la prueba real"
+    option_wrong_text: str = "Restarle importancia sin refutar"
     state: SectorState = SectorState.PENDING
 
 
@@ -49,26 +51,32 @@ def default_sectors() -> dict[SectorId, SectorInfo]:
         SectorId.PREJUDICE: SectorInfo(
             id=SectorId.PREJUDICE,
             name="Escena 1: El Prejuicio (Puesto de Sedas)",
-            aura_label="Aura amarilla: codicia y sospecha hacia el forastero",
-            clue_text="Tela naranja rasgada enganchada en un clavo del puesto.",
-            decoy_text="Bolso cerrado del forastero: solo lleva ropa de viaje.",
-            witness_claim="¡Vi rayas de tigre junto al carro del forastero, él lo trajo!",
+            aura_label="Aura amarilla: sospecha hacia el forastero",
+            clue_text="Retazo de seda naranja con tintura negra enganchado en un clavo del puesto.",
+            decoy_text="Bolso cerrado del forastero: solo lleva especias y monedas extranjeras.",
+            witness_claim="¡Vi rayas naranjas y negras junto al carro del forastero! ¡Él trajo una bestia!",
+            option_truth_text="Era tu propia seda naranja enganchada en el clavo",
+            option_wrong_text="El forastero solo trae especias, déjalo en paz",
         ),
         SectorId.GOSSIP: SectorInfo(
             id=SectorId.GOSSIP,
-            name="Escena 2: El Chisme (Callejón del Medio)",
-            aura_label="Aura roja: pánico contagioso sin haber visto nada",
-            clue_text="Huellas de perro callejero junto a un cuenco de comida.",
-            decoy_text="Un ladrillo roto en la esquina: lleva semanas ahí.",
-            witness_claim="¡Todos dicen que la bestia destrozó las vasijas del callejón!",
+            name="Escena 2: El Chisme (Callejón de Vasijas)",
+            aura_label="Aura roja: pánico contagioso por oídas",
+            clue_text="Huellas pequeñas con marcas de uñas junto a un cuenco (los felinos retraen garras).",
+            decoy_text="Una vasija vieja rajada con telarañas secas adentro.",
+            witness_claim="¡El mercader gritó que un tigre pasó por aquí! ¡Mira las vasijas y las huellas!",
+            option_truth_text="Las huellas tienen uñas: es un perro, no un tigre",
+            option_wrong_text="Esa vasija ya estaba vieja y rota desde antes",
         ),
         SectorId.CONDEMNATION: SectorInfo(
             id=SectorId.CONDEMNATION,
-            name="Escena 3: La Condena (Plaza del Guardia)",
-            aura_label="Aura violeta: miedo a parecer cobarde ante la multitud",
-            clue_text="Rama de pino frente a un farol proyectando garras en el muro.",
-            decoy_text="Una antorcha apagada en el suelo: no proyecta sombras.",
-            witness_claim="¡Dos ya lo vieron! ¡Dame una razón o doy la orden de caza!",
+            name="Escena 3: La Condena (Plaza de la Pagoda)",
+            aura_label="Aura violeta: presión social y miedo a dudar",
+            clue_text="Una rama retorcida de pino meciéndose justo frente a la llama del farol.",
+            decoy_text="Una lanza caída junto al puesto de guardia.",
+            witness_claim="¡Ya dos juran que la bestia está aquí! ¡Mira esas garras gigantes en el muro!",
+            option_truth_text="Mira el farol: es la sombra de una rama de pino",
+            option_wrong_text="Baja la guardia, nadie vio al tigre en persona",
         ),
     }
 
