@@ -12,6 +12,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 import pygame
+from controls import KeyAction, route_key
 from modules.archive.public import HttpApiArchiveAdapter, LocalJsonArchiveAdapter
 from modules.audio.public import PygameAudioAdapter
 from modules.rendering.public import ModernGLStoryRenderer, TownspersonView
@@ -39,19 +40,21 @@ def run_game() -> None:
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.KEYDOWN:
-                    playing = session.started and not session.is_over
-                    if event.key == pygame.K_q and (clock.paused or not playing):
+                    action = route_key(
+                        event.key,
+                        started=session.started,
+                        playing=session.started and not session.is_over,
+                        paused=clock.paused,
+                    )
+                    if action == KeyAction.QUIT:
                         running = False
-                    elif event.key == pygame.K_ESCAPE:
-                        if not playing:
-                            running = False
-                        elif clock.paused:
-                            clock.resume()
-                            audio.set_paused(False)
-                        else:
-                            clock.pause()
-                            audio.set_paused(True)
-                    elif event.key == pygame.K_r:
+                    elif action == KeyAction.PAUSE:
+                        clock.pause()
+                        audio.set_paused(True)
+                    elif action == KeyAction.RESUME:
+                        clock.resume()
+                        audio.set_paused(False)
+                    elif action == KeyAction.RESTART:
                         clock.resume()
                         audio.set_paused(False)
                         session = GameSession(

@@ -78,7 +78,8 @@ def test_session_proximity_callout_and_real_deduction_prompts() -> None:
         session.step(forward=1.0)
     session.interact()
     prompts = session.prompt_lines()
-    assert len(prompts) == 4
+    assert len(prompts) == 5  # without the clue the player is offered a way out
+    assert prompts[4] == "[E] Volver a investigar"
     assert "seda naranja" in prompts[2].lower()
     assert "especias" in prompts[3].lower()
 

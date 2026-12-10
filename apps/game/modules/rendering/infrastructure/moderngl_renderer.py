@@ -1478,6 +1478,9 @@ class ModernGLStoryRenderer:
                 pygame.draw.rect(choice, (228, 196, 128, 210), choice.get_rect(), 2, border_radius=8)
                 choice.blit(fit_text(self._font_xs, text, (250, 244, 232), card_w - 24), (12, 17))
                 self._hud_surface.blit(choice, (text_x + column * (card_w + 18), y0 + 124))
+        if len(lines) > 4:
+            hint = self._font_xs.render(lines[4], True, (170, 225, 235))
+            self._hud_surface.blit(hint, (text_x, y0 + 183))
 
     def _draw_bottom_banner(self, lines: list[str]) -> None:
         h = 26 + len(lines) * 30
@@ -1527,7 +1530,7 @@ class ModernGLStoryRenderer:
         )
         ss = fit_text(self._font_sm, score, (228, 196, 128), room)
         self._hud_surface.blit(ss, ((self.width - ss.get_width()) // 2, cy + 48))
-        sub = self._font_sm.render("Pulsa [R] para Reiniciar  |  [Q] para Salir", True, (185, 190, 210))
+        sub = self._font_sm.render("Pulsa [R] para jugar otra vez  |  [Q] para Salir", True, (185, 190, 210))
         self._hud_surface.blit(ts, ((self.width - ts.get_width()) // 2, cy - 65))
         self._hud_surface.blit(ls, ((self.width - ls.get_width()) // 2, cy))
         self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 100))

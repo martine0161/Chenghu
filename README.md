@@ -29,7 +29,7 @@ npm run test:web
 | `F` or right click | Fear Vision |
 | `1` / `2` | Answer a witness |
 | `Esc` | Pause (`Q` quits from the pause menu) |
-| `R` | Restart |
+| `R` | Play again (from the pause or ending screen) |
 
 ## Graphics Techniques
 
