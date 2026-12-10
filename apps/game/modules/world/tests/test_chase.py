@@ -85,3 +85,33 @@ def test_exploring_never_tires_the_player() -> None:
         world.move(1.0, 0.0, DT, sprint=True)
 
     assert world.snapshot().player.stamina == 1.0
+
+
+def _yaw_off_north(world: WorldService) -> float:
+    return abs((world.snapshot().player.yaw_deg + 180.0) % 360.0 - 180.0)
+
+
+def test_the_chase_opens_on_the_tiger_and_then_turns_to_the_exit() -> None:
+    world = _chase_from(-6.0)
+    assert _yaw_off_north(world) > 170.0  # looking back at the beast
+
+    for _ in range(int(1.6 / DT)):
+        world.step_climax(DT)
+
+    assert _yaw_off_north(world) < 2.0
+
+
+def test_running_during_the_roar_goes_towards_the_exit() -> None:
+    world = _chase_from(-6.0)
+
+    world.move(1.0, 0.0, 0.2)
+
+    assert world.snapshot().player.pos.z > -6.0
+
+
+def test_nobody_stands_in_the_way_of_the_chase() -> None:
+    world = _chase_from(-9.0)  # right behind the second witness, at z = -8
+    for _ in range(int(0.5 / DT)):
+        world.move(1.0, 0.0, DT)
+
+    assert world.snapshot().player.pos.x == 0.0

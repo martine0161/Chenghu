@@ -181,3 +181,25 @@ def test_the_visible_moon_is_where_the_shadows_come_from() -> None:
         assert renderer._sky_prog["u_moon_dir"].value == pytest.approx(MOON_LIGHT_DIR)
     finally:
         renderer.close()
+
+
+def test_story_characters_leave_the_stage_when_the_tiger_is_real(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        world = session.snapshots()[1]
+        story = {(p.x, p.z) for p in (world.friend_pos, *(l.witness_pos for l in world.layouts))}
+        drawn: set[tuple[float, float]] = set()
+        monkeypatch.setattr(renderer, "_draw_character", lambda x, z, **_: drawn.add((x, z)))
+
+        render_frame(renderer, session, paused=False)
+        assert story <= drawn
+
+        drawn.clear()
+        session._rumor.make_mistake("a")
+        session._rumor.make_mistake("b")
+        render_frame(renderer, session, paused=False)
+
+        assert not story & drawn
+    finally:
+        renderer.close()

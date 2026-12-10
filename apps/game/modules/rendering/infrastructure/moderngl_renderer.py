@@ -756,6 +756,13 @@ class ModernGLStoryRenderer:
         self._scene_prog["u_light_col"].value = light_colors
 
         screen_markers: list[tuple[float, float, str, tuple[int, int, int]]] = []
+        # Nobody may stand between the player and the tiger.
+        tiger_is_real = tiger_stage >= 3
+        bystanders = [
+            person
+            for person in townsfolk
+            if not tiger_is_real or math.hypot(person.x - tiger_pos[0], person.z - tiger_pos[2]) > 6.0
+        ]
 
         def draw_world() -> None:
             screen_markers.clear()
@@ -829,21 +836,22 @@ class ModernGLStoryRenderer:
             self._draw_box(gx, 4.6, gz, 5.0, 0.55, 0.7, gate_col, emissive=0.65)
 
             # Friend character (real textured .glb!)
-            self._draw_character(
-                friend_pos[0],
-                friend_pos[2],
-                face_pos=player_pos,
-                mesh=self._mesh_villager,
-                height=1.85,
-                tint=(0.88, 0.98, 1.0, 1.0),
-                aura=AURA_RGB["friend"],
-                fear_vision=fear_vision,
-                ticks_s=ticks_s,
-                gesture=1.0 if outcome == "awakening" else 0.0,
-            )
+            if not tiger_is_real:
+                self._draw_character(
+                    friend_pos[0],
+                    friend_pos[2],
+                    face_pos=player_pos,
+                    mesh=self._mesh_villager,
+                    height=1.85,
+                    tint=(0.88, 0.98, 1.0, 1.0),
+                    aura=AURA_RGB["friend"],
+                    fear_vision=fear_vision,
+                    ticks_s=ticks_s,
+                    gesture=1.0 if outcome == "awakening" else 0.0,
+                )
 
             self._draw_townsfolk(
-                townsfolk, player_pos, proj, view, fear_vision, ticks_s, screen_markers
+                bystanders, player_pos, proj, view, fear_vision, ticks_s, screen_markers
             )
 
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
@@ -885,6 +893,8 @@ class ModernGLStoryRenderer:
                                 col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
                                 screen_markers.append((pt[0], pt[1], lbl, col))
 
+                if tiger_is_real:
+                    continue
                 w_mesh = self._mesh_judge if idx in (0, 2) else self._mesh_villager
                 w_tints = [
                     (1.0, 0.90, 0.72, 1.0),
@@ -918,7 +928,10 @@ class ModernGLStoryRenderer:
 
         self._render_shadow_map(player_pos, draw_world)
         self._set_blobs(
-            layouts, friend_pos, tiger_pos if tiger_stage >= 2 else None, townsfolk
+            layouts,
+            None if tiger_is_real else friend_pos,
+            tiger_pos if tiger_stage >= 2 else None,
+            bystanders,
         )
 
         if settings.reflections:
@@ -1043,14 +1056,16 @@ class ModernGLStoryRenderer:
                 tuple[float, float, float],
             ]
         ],
-        friend_pos: tuple[float, float, float],
+        friend_pos: tuple[float, float, float] | None,
         tiger_pos: tuple[float, float, float] | None,
         townsfolk: Sequence[TownspersonView],
     ) -> None:
-        blobs = [(friend_pos[0], friend_pos[2], 0.65)]
+        blobs = [] if friend_pos is None else [(friend_pos[0], friend_pos[2], 0.65)]
         blobs += [(person.x, person.z, 0.6) for person in townsfolk]
         for _, _, clue, decoy, witness in layouts:
-            blobs += [(witness[0], witness[2], 0.65), (clue[0], clue[2], 0.6), (decoy[0], decoy[2], 0.6)]
+            if friend_pos is not None:
+                blobs.append((witness[0], witness[2], 0.65))
+            blobs += [(clue[0], clue[2], 0.6), (decoy[0], decoy[2], 0.6)]
         blobs += [(x, z, 0.8) for x, z in BARREL_SPOTS]
         blobs += [(-3.5, 16.0, 1.0), (3.5, 16.0, 1.0)]
         if tiger_pos is not None:
