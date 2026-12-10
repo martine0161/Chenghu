@@ -160,7 +160,7 @@ def test_e2e_a_chase_that_lasts_too_long_does_not_claim_a_catch() -> None:
     _interrogate(session, clock, 0, [2, 2])
     session.snapshots()[1].tiger.windup_sec = 99.0
 
-    clock.advance(15.0)
+    clock.advance(30.0)
     session.step()
 
     assert _outcome(session) == GameOutcome.DEFEAT_CAUGHT

@@ -44,3 +44,14 @@ def test_matching_words_with_the_clue_never_finds_the_answer(sector_id: SectorId
     answers = INTERROGATIONS[sector_id].questions[1].answers
     right = next(len(_stems(a.text) & clue) for a in answers if a.correct)
     assert max(len(_stems(a.text) & clue) for a in answers if not a.correct) > right
+
+
+# Any option that brings in the beast is dismissed without looking at the proof.
+BEAST_WORDS = ("tigre", "bestia", "fiera", "piel", "sangre", "garra")
+
+
+@pytest.mark.parametrize("sector_id", list(SectorId))
+def test_wrong_explanations_are_as_everyday_as_the_right_one(sector_id: SectorId) -> None:
+    for answer in INTERROGATIONS[sector_id].questions[1].answers:
+        if not answer.correct:
+            assert not any(word in answer.text.lower() for word in BEAST_WORDS), answer.text

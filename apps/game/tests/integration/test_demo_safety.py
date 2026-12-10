@@ -40,7 +40,7 @@ def test_silence_counts_as_a_mistake() -> None:
     _examine_clue(session)
     _open_dialogue(session)
 
-    clock.advance(15.1)
+    clock.advance(30.1)
     session.step()
 
     assert session.snapshots()[0].belief_voices == 2

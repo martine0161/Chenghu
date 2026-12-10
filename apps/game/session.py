@@ -28,7 +28,7 @@ from shared.events import EventBus
 
 from packages.contracts import EndingType, MatchResultCreate
 
-QUESTION_SEC = 15.0
+QUESTION_SEC = 30.0
 FLASH_SEC = 3.0
 # After picking an answer the options move, so a double press would pick one blind.
 ANSWER_LOCK_SEC = 1.0
