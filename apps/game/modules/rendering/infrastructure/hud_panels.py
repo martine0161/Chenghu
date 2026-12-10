@@ -30,7 +30,7 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         ),
         GOLD,
     ),
-    ("GANAS", ("si desmientes a los 3 testigos.",), GREEN),
+    ("GANAS", ("si desmientes a los 3, o si escapas después de desmentir al menos a 1.",), GREEN),
     (
         "PIERDES",
         (
@@ -135,7 +135,7 @@ def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
     gate = (
         f"El portón se abre en {hud.gate_opens_in:.0f} s: ¡aguanta!"
         if hud.gate_opens_in > 0.5
-        else "¡EL PORTÓN ESTÁ ABIERTO!"
+        else f"¡EL PORTÓN ESTÁ ABIERTO! Te quedan {hud.chase_time_left:.0f} s"
     )
     _centered(target, fonts.md.render(gate, True, GREEN), 142)
 

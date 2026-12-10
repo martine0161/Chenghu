@@ -1343,7 +1343,9 @@ class ModernGLStoryRenderer:
             pygame.draw.circle(self._hud_surface, ring_col, (cx, cy), 6 if has_nearby_target else 3, 2)
 
             panel = self._hud
-            if outcome == "climax_chase":
+            if self._paused:
+                pass  # the paused clock must not be a chance to study the answers
+            elif outcome == "climax_chase":
                 draw_chase(self._hud_surface, self._fonts(), panel)
             elif panel.dialogue is not None and active_dialogue_sector is not None:
                 aura = AURA_RGB.get(active_dialogue_sector, (1.0, 0.75, 0.3))
@@ -1498,7 +1500,7 @@ class ModernGLStoryRenderer:
                 if st == "clue_found":
                     target_label, target_pos = f"Paso 2 de 2: interroga al testigo de {es_name}", witness
                     break
-        if target_label is None or target_pos is None or outcome == "climax_chase":
+        if target_label is None or target_pos is None:
             return
         dx, dz = target_pos[0] - player_pos[0], target_pos[2] - player_pos[2]
         dist = math.hypot(dx, dz)

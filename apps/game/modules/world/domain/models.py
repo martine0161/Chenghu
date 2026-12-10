@@ -189,6 +189,8 @@ class WorldState:
     ) -> None:
         moving = forward != 0 or strafe != 0
         sprint = self._spend_stamina(dt, wants_sprint=sprint and moving)
+        if self.tiger.pounce_warning_sec > 0 and strafe != 0:
+            forward = 0.0  # a dodge is a full sidestep, even with forward held
         if dt <= 0 or not moving:
             return
         yaw_rad = math.radians(self.player.yaw_deg)

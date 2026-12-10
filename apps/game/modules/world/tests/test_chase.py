@@ -15,7 +15,9 @@ def _chase_from(z: float) -> WorldService:
     return world
 
 
-def _run(world: WorldService, *, sprint: bool, reaction_sec: float | None) -> str:
+def _run(
+    world: WorldService, *, sprint: bool, reaction_sec: float | None, keep_forward: bool = False
+) -> str:
     """Drive a player who runs for the gate and dodges `reaction_sec` after a warning."""
     warned_for = 0.0
     dodge_dir = 1.0
@@ -31,7 +33,7 @@ def _run(world: WorldService, *, sprint: bool, reaction_sec: float | None) -> st
                 dodge_dir = towards_centre
             warned_for += DT
             if reaction_sec is not None and warned_for >= reaction_sec:
-                strafe, forward = dodge_dir, 0.0
+                strafe, forward = dodge_dir, 1.0 if keep_forward else 0.0
         else:
             warned_for = 0.0
         world.move(forward, strafe, DT, sprint=sprint)
@@ -56,6 +58,16 @@ def test_sprinting_in_a_straight_line_is_not_enough_from_deep_in_the_market() ->
 def test_a_player_who_sprints_and_dodges_can_escape() -> None:
     for z in (7.0, -6.0, -18.0):
         assert _run(_chase_from(z), sprint=True, reaction_sec=0.25) == "escaped"
+
+
+def test_dodging_works_without_letting_go_of_forward() -> None:
+    for z in (7.0, -6.0, -18.0):
+        for sprint in (True, False):
+            world = _chase_from(z)
+            world.set_tiger_stage(3)
+            outcome = _run(world, sprint=sprint, reaction_sec=0.4, keep_forward=True)
+            if sprint:
+                assert outcome == "escaped", (z, sprint)
 
 
 def test_sprinting_during_the_chase_drains_stamina() -> None:

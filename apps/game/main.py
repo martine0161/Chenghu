@@ -26,7 +26,7 @@ from shared.clock import PausableClock, SystemClock
 
 
 def _hud_view(session: GameSession) -> HudView:
-    _, world = session.snapshots()
+    rumor, world = session.snapshots()
     dialogue = session.active_dialogue
     flash = session.flash()
     return HudView(
@@ -48,6 +48,7 @@ def _hud_view(session: GameSession) -> HudView:
         exhausted=world.player.exhausted,
         pouncing=world.tiger.pounce_warning_sec > 0,
         gate_opens_in=world.tiger.gate_opens_in_sec,
+        chase_time_left=rumor.climax_remaining_sec,
     )
 
 

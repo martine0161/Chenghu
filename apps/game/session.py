@@ -78,6 +78,7 @@ class GameSession:
         self.mistakes: list[str] = []
         self._mistake_cause = ""
         self._escaped = False
+        self._caught = False
         self._flash: tuple[str, float] | None = None
         self.status_banner: str = (
             'Amigo: "¿Qué haces tirado? ¿Un tigre?" — Pulsa [E] para levantarte y entrar al mercado.'
@@ -201,6 +202,7 @@ class GameSession:
         if snap.outcome == GameOutcome.CLIMAX_CHASE:
             caught, escaped = self._world.step_climax(dt)
             if caught:
+                self._caught = True
                 self._rumor.mark_caught_by_tiger()
             elif escaped:
                 self._escaped = True
@@ -345,11 +347,12 @@ class GameSession:
                 else "GANASTE, a medias: desmentiste a los 3, pero el rumor alcanzó a crecer."
             )
         elif snap.outcome == GameOutcome.DEFEAT_CAUGHT:
-            first = (
-                "PERDISTE: sobreviviste, pero la mentira ganó. No desmentiste ningún rumor."
-                if self._escaped
-                else "PERDISTE porque el tigre te alcanzó."
-            )
+            if self._escaped:
+                first = "PERDISTE: sobreviviste, pero la mentira ganó. No desmentiste ningún rumor."
+            elif self._caught:
+                first = "PERDISTE porque el tigre te alcanzó."
+            else:
+                first = "PERDISTE porque no llegaste al portón a tiempo."
         else:
             return []
         return [first, *(f"El rumor creció porque {cause}." for cause in self.mistakes)]

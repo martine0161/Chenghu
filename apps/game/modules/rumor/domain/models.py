@@ -183,7 +183,10 @@ class RumorState:
             self.elapsed_sec = min(self.match_duration_sec, self.elapsed_sec + dt)
             self.climax_remaining_sec = max(0.0, self.climax_remaining_sec - dt)
             if self.climax_remaining_sec <= 0.0:
-                self.outcome = GameOutcome.DEFEAT_CAUGHT
+                out_of_time = self.remaining_sec <= 0.0
+                self.outcome = (
+                    GameOutcome.DEFEAT_TIMEOUT if out_of_time else GameOutcome.DEFEAT_CAUGHT
+                )
                 events.append(MatchEnded(outcome=self.outcome.value))
             return events
 

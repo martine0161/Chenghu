@@ -140,4 +140,27 @@ def test_e2e_the_chase_never_pushes_the_match_past_five_minutes() -> None:
     session.step()
     _interrogate(session, clock, 1, [2])
 
-    assert session.snapshots()[0].climax_remaining_sec <= session.snapshots()[0].remaining_sec + 0.01
+    rumor = session.snapshots()[0]
+    assert rumor.outcome == GameOutcome.CLIMAX_CHASE
+    assert 0 < rumor.climax_remaining_sec <= rumor.remaining_sec + 0.01 < 14.0
+
+    # Nobody gets caught here: the clock simply runs out.
+    clock.advance(rumor.remaining_sec + 1.0)
+    session._world.snapshot().tiger.windup_sec = 99.0
+    session.step()
+
+    assert _outcome(session) == GameOutcome.DEFEAT_TIMEOUT
+    assert "5 minutos" in session.ending_summary()[0]
+
+
+def test_e2e_a_chase_that_lasts_too_long_does_not_claim_a_catch() -> None:
+    clock = FakeClock()
+    session = GameSession(clock=clock, skip_awakening=True)
+    _interrogate(session, clock, 0, [2, 2])
+    session.snapshots()[1].tiger.windup_sec = 99.0
+
+    clock.advance(15.0)
+    session.step()
+
+    assert _outcome(session) == GameOutcome.DEFEAT_CAUGHT
+    assert session.ending_summary()[0] == "PERDISTE porque no llegaste al portón a tiempo."
