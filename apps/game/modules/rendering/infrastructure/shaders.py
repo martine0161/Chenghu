@@ -192,7 +192,7 @@ void main() {
         float diff = max(dot(N, L), 0.0);
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.35;
-        lighting += u_light_col[i] * (diff + spec) * atten * 1.6;
+        lighting += u_light_col[i] * (diff + spec) * atten * 1.15;
     }
 
     // Warm glow pooled under each lantern garland
@@ -206,7 +206,7 @@ void main() {
     // Subtle player torchlight so foreground is always legible
     float cdist = length(u_cam_pos - v_world_pos);
     float catten = 1.0 / (1.0 + 0.14 * cdist + 0.03 * cdist * cdist);
-    lighting += vec3(0.45, 0.42, 0.38) * max(dot(N, V), 0.0) * catten;
+    lighting += vec3(0.28, 0.27, 0.25) * max(dot(N, V), 0.0) * catten;
 
     vec3 lit = albedo * lighting * contact_shadow() + albedo * u_emissive;
 

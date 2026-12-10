@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import random
 import sys
 from pathlib import Path
 
@@ -25,7 +26,8 @@ def run_game() -> None:
     api_url = os.getenv("CHENGHU_API_URL")
     archive = HttpApiArchiveAdapter(api_url, fallback=local_archive) if api_url else local_archive
     clock = SystemClock()
-    session = GameSession(clock=clock, started=False, audio=audio, archive=archive)
+    rng = random.Random()
+    session = GameSession(clock=clock, started=False, audio=audio, archive=archive, rng=rng)
     fps_clock = pygame.time.Clock()
     running = True
 
@@ -43,7 +45,7 @@ def run_game() -> None:
                         session.start()
                     elif event.key == pygame.K_r:
                         session = GameSession(
-                            clock=clock, started=False, audio=audio, archive=archive
+                            clock=clock, started=False, audio=audio, archive=archive, rng=rng
                         )
                         session.start()
                     elif event.key == pygame.K_f:

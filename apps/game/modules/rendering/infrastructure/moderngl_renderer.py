@@ -13,6 +13,7 @@ import pygame
 from PIL import Image
 from pyglm import glm
 
+from .clue_props import build_clue_props
 from .glb_loader import load_glb_parts
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
@@ -310,6 +311,11 @@ class ModernGLStoryRenderer:
         self._town = [
             (material, self._upload_raw_verts(verts)) for material, verts in build_town()
         ]
+
+        self._clue_props = {
+            key: [(material, self._upload_raw_verts(verts)) for material, verts in batches]
+            for key, batches in build_clue_props().items()
+        }
 
         # GPU particle buffer (220 floating night embers / sunrise motes)
         rng = np.random.default_rng(42)
@@ -824,8 +830,10 @@ class ModernGLStoryRenderer:
                 self._draw_box(lantern[0], 4.25, lantern[2], 0.35, 0.45, 0.35, (*lcol, 1.0), emissive=lantern_emissive)
 
                 if st == "pending":
-                    self._draw_clue_prop(clue, is_real=True, fear_vision=fear_vision, ticks_s=ticks_s)
-                    self._draw_clue_prop(decoy, is_real=False, fear_vision=fear_vision, ticks_s=ticks_s)
+                    for obj_pos, is_real in ((clue, True), (decoy, False)):
+                        self._draw_clue_prop(
+                            sector_id, obj_pos, is_real=is_real, fear_vision=fear_vision, ticks_s=ticks_s
+                        )
                     if is_active and outcome == "in_progress":
                         for obj_pos, is_real in ((clue, True), (decoy, False)):
                             if fear_vision or math.hypot(obj_pos[0] - player_pos[0], obj_pos[2] - player_pos[2]) < 7.0:
@@ -972,7 +980,7 @@ class ModernGLStoryRenderer:
         blobs = [(friend_pos[0], friend_pos[2], 0.65)]
         blobs += [(person.x, person.z, 0.6) for person in townsfolk]
         for _, _, clue, decoy, witness in layouts:
-            blobs += [(witness[0], witness[2], 0.65), (clue[0], clue[2], 0.7), (decoy[0], decoy[2], 0.7)]
+            blobs += [(witness[0], witness[2], 0.65), (clue[0], clue[2], 0.6), (decoy[0], decoy[2], 0.6)]
         blobs += [(x, z, 0.8) for x, z in BARREL_SPOTS]
         blobs += [(-3.5, 16.0, 1.0), (3.5, 16.0, 1.0)]
         if tiger_pos is not None:
@@ -1069,6 +1077,7 @@ class ModernGLStoryRenderer:
 
     def _draw_clue_prop(
         self,
+        sector_id: str,
         pos: tuple[float, float, float],
         *,
         is_real: bool,
@@ -1077,23 +1086,26 @@ class ModernGLStoryRenderer:
     ) -> None:
         cx, _, cz = pos
         glow = fear_vision and is_real
-        if self._mesh_barrel:
-            bm = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
-            bm = glm.scale(bm, glm.vec3(0.75, 0.75, 0.75))
-            self._draw_mesh_parts(
-                self._mesh_barrel,
-                bm,
-                tint=(0.35, 1.0, 0.95, 1.0) if glow else (0.85, 0.78, 0.70, 1.0),
-                emissive=0.55 if glow else 0.04,
-                rim_color=(0.2, 1.0, 0.95) if glow else (0.0, 0.0, 0.0),
-                rim_power=2.0 if glow else 0.0,
-            )
-        else:
-            self._draw_box(cx, 0.4, cz, 0.55, 0.55, 0.55, (0.3, 1.0, 0.9, 1.0) if glow else (0.6, 0.55, 0.5, 1.0))
+        # Turn each object towards the middle of the street.
+        model = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
+        model = glm.rotate(model, 0.35 if cx < 0 else -0.35, glm.vec3(0, 1, 0))
+        model = glm.scale(model, glm.vec3(1.2, 1.2, 1.2))
+        textures = {"wall": self._tex_wall, "wood": self._tex_wood, "street": self._tex_street}
+        self._scene_prog["u_uv_scale"].value = 1.0
+        self._scene_prog["u_rim_color"].value = (0.2, 1.0, 0.95)
+        self._scene_prog["u_rim_power"].value = 1.6 if glow else 0.0
+        for material, mesh in self._clue_props.get((sector_id, is_real), []):
+            texture = textures.get(material.texture) if material.texture else None
+            if texture is not None:
+                texture.use(0)
+            self._scene_prog["u_has_tex"].value = 0 if texture is None else 1
+            self._scene_prog["u_base_color"].value = (*material.color, 1.0)
+            self._scene_prog["u_emissive"].value = material.emissive + (0.45 if glow else 0.0)
+            self._emit(mesh, model)
         if glow:
             # Vertical translucent cyan Fear Vision light beacon rising from the real clue
-            pulse = 0.22 + 0.12 * math.sin(ticks_s * 5.0)
-            self._draw_box(cx, 1.8, cz, 0.14, 3.2, 0.14, (0.2, 1.0, 0.95, pulse), emissive=1.4)
+            pulse = 0.18 + 0.10 * math.sin(ticks_s * 5.0)
+            self._draw_box(cx, 3.2, cz, 0.12, 2.6, 0.12, (0.2, 1.0, 0.95, pulse), emissive=1.4)
 
     @staticmethod
     def _witness_gesture(
@@ -1158,13 +1170,23 @@ class ModernGLStoryRenderer:
         tx, _, tz = pos
         yaw = math.atan2(player_pos[0] - tx, player_pos[2] - tz)
         if stage == 1:
-            # Glowing amber eyes in distant fog
+            # Glowing amber eyes in distant fog, blinking now and then
+            if ticks_s % 4.3 < 0.16:
+                return
             self._draw_box(tx - 0.25, 1.35, tz, 0.16, 0.10, 0.12, (1.0, 0.85, 0.2, 1.0), emissive=1.8)
             self._draw_box(tx + 0.25, 1.35, tz, 0.16, 0.10, 0.12, (1.0, 0.85, 0.2, 1.0), emissive=1.8)
             return
 
-        tm = glm.translate(glm.mat4(1.0), glm.vec3(tx, 0.0, tz))
+        galloping = stage >= 3
+        leap = abs(math.sin(ticks_s * 7.0)) * 0.28 if galloping else 0.0
+        tm = glm.translate(glm.mat4(1.0), glm.vec3(tx, leap, tz))
         tm = glm.rotate(tm, yaw, glm.vec3(0, 1, 0))
+        if galloping:
+            # Rock the body along its spine so every bound has weight.
+            tm = glm.rotate(tm, math.sin(ticks_s * 14.0) * 0.11, glm.vec3(1, 0, 0))
+        else:
+            breath = 1.0 + math.sin(ticks_s * 2.0) * 0.025
+            tm = glm.scale(tm, glm.vec3(breath, breath, 1.0))
         if self._mesh_tiger:
             if stage == 2:
                 self._draw_mesh_parts(
@@ -1181,9 +1203,9 @@ class ModernGLStoryRenderer:
                     self._mesh_tiger,
                     tm,
                     tint=(1.0, 0.92, 0.88, 1.0),
-                    emissive=0.12 * pulse,
-                    rim_color=(1.0, 0.42, 0.12),
-                    rim_power=2.2,
+                    emissive=0.10 * pulse,
+                    rim_color=(0.75, 0.18, 0.05),
+                    rim_power=4.5,
                 )
         else:
             self._draw_box(tx, 1.0, tz, 1.4, 1.2, 2.2, (0.9, 0.35, 0.1, 1.0), emissive=0.3)
@@ -1415,17 +1437,13 @@ class ModernGLStoryRenderer:
             opt1 = lines[2]
             opt2 = lines[3] if len(lines) > 3 else "[2] Ignorar el rumor"
             card_w = max(80, min(460, (w - (text_x - x0) - 44) // 2))
-            c1 = pygame.Surface((card_w, 54), pygame.SRCALPHA)
-            pygame.draw.rect(c1, (18, 72, 84, 220), c1.get_rect(), border_radius=8)
-            pygame.draw.rect(c1, (80, 235, 240, 210), c1.get_rect(), 2, border_radius=8)
-            c1.blit(self._font_xs.render(opt1, True, (235, 255, 255)), (12, 17))
-            self._hud_surface.blit(c1, (text_x, y0 + 124))
-
-            c2 = pygame.Surface((card_w, 54), pygame.SRCALPHA)
-            pygame.draw.rect(c2, (78, 28, 36, 220), c2.get_rect(), border_radius=8)
-            pygame.draw.rect(c2, (240, 110, 110, 200), c2.get_rect(), 2, border_radius=8)
-            c2.blit(self._font_xs.render(opt2, True, (255, 235, 235)), (12, 17))
-            self._hud_surface.blit(c2, (text_x + card_w + 18, y0 + 124))
+            # Both answers look alike on purpose: the colour must not give it away.
+            for column, text in enumerate((opt1, opt2)):
+                choice = pygame.Surface((card_w, 54), pygame.SRCALPHA)
+                pygame.draw.rect(choice, (38, 36, 58, 225), choice.get_rect(), border_radius=8)
+                pygame.draw.rect(choice, (228, 196, 128, 210), choice.get_rect(), 2, border_radius=8)
+                choice.blit(self._font_xs.render(text, True, (250, 244, 232)), (12, 17))
+                self._hud_surface.blit(choice, (text_x + column * (card_w + 18), y0 + 124))
 
     def _draw_bottom_banner(self, lines: list[str]) -> None:
         h = 26 + len(lines) * 30

@@ -1,7 +1,10 @@
 """Integration tests for Story Mode GameSession and AudioPort."""
 
+import random
+
 from modules.audio.public import NullAudioAdapter
 from modules.rumor.public import GameOutcome
+from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
 
@@ -75,3 +78,31 @@ def test_session_proximity_callout_and_real_deduction_prompts() -> None:
     assert len(prompts) == 4
     assert "seda naranja" in prompts[2].lower()
     assert "especias" in prompts[3].lower()
+
+
+def _open_first_dialogue(session: GameSession) -> None:
+    witness = session.snapshots()[1].layouts[0].witness_pos
+    clue = session.snapshots()[1].layouts[0].clue_pos
+    session._world.teleport_player(Vec3(clue.x, 1.7, clue.z))
+    session.interact()
+    session._world.teleport_player(Vec3(witness.x, 1.7, witness.z + 1.0))
+    session.interact()
+
+
+def test_correct_answer_position_is_shuffled_and_still_resolves_the_scene() -> None:
+    positions = set()
+    for seed in range(12):
+        session = GameSession(clock=FakeClock(), skip_awakening=True, rng=random.Random(seed))
+        _open_first_dialogue(session)
+        dialogue = session.active_dialogue
+        assert dialogue is not None
+        truth = "Era tu propia seda naranja enganchada en el clavo"
+        lines = session.prompt_lines()
+        position = 1 if lines[2].endswith(truth) else 2
+        assert lines[position + 1] == f"[{position}] {truth}"
+        positions.add(position)
+
+        session.choose_dialogue_option(position)
+        assert session.snapshots()[0].debunked_count == 1
+
+    assert positions == {1, 2}

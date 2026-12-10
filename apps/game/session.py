@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass
 
 from modules.archive.public import MatchArchivePort
@@ -32,6 +33,7 @@ class ActiveDialogue:
     option_1_text: str
     option_2_text: str
     has_clue: bool
+    truth_option: int = 1
 
 
 class GameSession:
@@ -45,6 +47,7 @@ class GameSession:
         skip_awakening: bool = False,
         audio: AudioPort | None = None,
         archive: MatchArchivePort | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self._clock = clock
         self._bus = EventBus()
@@ -53,6 +56,8 @@ class GameSession:
         self._audio: AudioPort = audio or NullAudioAdapter()
         self._archive: MatchArchivePort | None = archive
         self.started = started
+        # Without an RNG the truthful answer is always option 1 (deterministic tests).
+        self._rng = rng
         self.active_dialogue: ActiveDialogue | None = None
         self._announced_sectors: set[SectorId] = set()
         self.status_banner: str = (
@@ -222,22 +227,27 @@ class GameSession:
             if sector_id not in self._announced_sectors:
                 self._announced_sectors.add(sector_id)
                 self._audio.play_cue(f"witness_{sector_id.value}")
+            truth_option = 1 if self._rng is None else self._rng.choice((1, 2))
+            options = (sector.option_truth_text, sector.option_wrong_text)
+            if truth_option == 2:
+                options = options[::-1]
             self.active_dialogue = ActiveDialogue(
                 sector_id=sector_id,
                 sector_name=sector.name,
                 aura_label=sector.aura_label,
                 witness_claim=sector.witness_claim,
-                option_1_text=sector.option_truth_text,
-                option_2_text=sector.option_wrong_text,
+                option_1_text=options[0],
+                option_2_text=options[1],
                 has_clue=has_clue,
+                truth_option=truth_option,
             )
 
     def choose_dialogue_option(self, option: int) -> None:
-        if not self.started or self.active_dialogue is None:
+        if not self.started or self.active_dialogue is None or option not in (1, 2):
             return
         dlg = self.active_dialogue
         self.active_dialogue = None
-        if option == 1:
+        if option == dlg.truth_option:
             self._rumor.confront_witness(dlg.sector_id, present_evidence=True)
             if self._rumor.sector_state(dlg.sector_id).value == "debunked":
                 self.status_banner = f"¡{dlg.sector_name} calmado! Avanza por la calle."
@@ -245,7 +255,7 @@ class GameSession:
                 self.status_banner = (
                     "¡Acusaste sin prueba! El testigo entró en pánico y alimentó al Tigre."
                 )
-        elif option == 2:
+        else:
             self._rumor.confront_witness(dlg.sector_id, present_evidence=False)
             self.status_banner = "¡Seguiste la corriente al miedo! El Tigre tomó más forma."
 
