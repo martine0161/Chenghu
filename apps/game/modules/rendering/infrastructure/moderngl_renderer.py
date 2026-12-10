@@ -24,6 +24,7 @@ from .shaders import (
     SHADOW_VERT,
 )
 from .sky import SKY_FRAG, SKY_VERT
+from .text import fit_text
 from .views import TownspersonView
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
@@ -409,6 +410,7 @@ class ModernGLStoryRenderer:
         self._font_sm = pygame.font.SysFont("segoeui,arial", 18, bold=True)
         self._font_md = pygame.font.SysFont("georgia,serif", 22, bold=True)
         self._font_lg = pygame.font.SysFont("georgia,serif", 38, bold=True)
+        self._font_pinyin = pygame.font.SysFont("segoeui,dejavusans,arial", 23, bold=True)
         self._hud_surface = pygame.Surface((width, height), pygame.SRCALPHA)
         self._hud_tex = self.ctx.texture((width, height), 4)
         self._hud_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
@@ -1246,6 +1248,9 @@ class ModernGLStoryRenderer:
         screen_markers: list[tuple[float, float, str, tuple[int, int, int]]],
     ) -> None:
         self._hud_surface.fill((0, 0, 0, 0))
+        self._remaining_sec = remaining_sec
+        self._debunked, self._total = debunked_count, total_sectors
+        self._voices = belief_voices
         cx, cy = self.width // 2, self.height // 2
 
         if not started:
@@ -1274,7 +1279,7 @@ class ModernGLStoryRenderer:
 
             if outcome == "climax_chase":
                 warn = f"¡EL TIGRE ES REAL! ¡CORRE AL PORTÓN VERDE! ({climax_remaining_sec:0.1f}s)"
-                w_surf = self._font_lg.render(warn, True, (255, 75, 75))
+                w_surf = fit_text(self._font_lg, warn, (255, 75, 75), self.width - 80)
                 self._hud_surface.blit(w_surf, ((self.width - w_surf.get_width()) // 2, 86))
 
             # Reactive crosshair
@@ -1324,7 +1329,9 @@ class ModernGLStoryRenderer:
             self._hud_surface.fill((10, 11, 20, 235))
 
         title = self._font_lg.render("CHENGHU", True, (255, 210, 110))
-        sub = self._font_md.render("Tres personas hacen un tigre · Sān rén chéng hǔ", True, (225, 215, 195))
+        sub = self._font_pinyin.render(
+            "Tres personas hacen un tigre · Sān rén chéng hǔ", True, (225, 215, 195)
+        )
         self._hud_surface.blit(title, ((self.width - title.get_width()) // 2, cy - 200))
         self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy - 145))
 
@@ -1359,7 +1366,7 @@ class ModernGLStoryRenderer:
         v_tag = "  ·  VISTA DEL MIEDO" if fear else ""
         txt = f"{mins:02d}:{secs:02d}   |   TIGRE: {stages.get(voices, '3/3')}   |   VERDAD: {debunked}/{total}{v_tag}"
         self._hud_surface.blit(self._font_sm.render(txt, True, (245, 240, 230)), (24, 15))
-        ctrl = "WASD + Shift | F Vista Miedo | E Interactuar | F3 Debug | R Reiniciar"
+        ctrl = "WASD + Shift | F Vista Miedo | E Interactuar | ESC Pausa"
         cs = self._font_xs.render(ctrl, True, (175, 180, 200))
         self._hud_surface.blit(cs, (self.width - cs.get_width() - 22, 17))
 
@@ -1438,7 +1445,7 @@ class ModernGLStoryRenderer:
             )
             text_x = x0 + 210
 
-        header = self._font_sm.render(lines[0], True, border_rgb)
+        header = fit_text(self._font_sm, lines[0], border_rgb, x0 + w - text_x - 24)
         self._hud_surface.blit(header, (text_x, y0 + 20))
         if len(lines) > 1:
             body = lines[1]
@@ -1462,7 +1469,7 @@ class ModernGLStoryRenderer:
                 choice = pygame.Surface((card_w, 54), pygame.SRCALPHA)
                 pygame.draw.rect(choice, (38, 36, 58, 225), choice.get_rect(), border_radius=8)
                 pygame.draw.rect(choice, (228, 196, 128, 210), choice.get_rect(), 2, border_radius=8)
-                choice.blit(self._font_xs.render(text, True, (250, 244, 232)), (12, 17))
+                choice.blit(fit_text(self._font_xs, text, (250, 244, 232), card_w - 24), (12, 17))
                 self._hud_surface.blit(choice, (text_x + column * (card_w + 18), y0 + 124))
 
     def _draw_bottom_banner(self, lines: list[str]) -> None:
@@ -1473,7 +1480,7 @@ class ModernGLStoryRenderer:
         y0 = self.height - h - 24
         self._hud_surface.blit(box, (80, y0))
         for idx, line in enumerate(lines):
-            s = self._font_sm.render(line, True, (245, 236, 210))
+            s = fit_text(self._font_sm, line, (245, 236, 210), self.width - 210)
             self._hud_surface.blit(s, (104, y0 + 14 + idx * 30))
 
     def _draw_ending_screen(self, cx: int, cy: int, outcome: str) -> None:
@@ -1503,12 +1510,20 @@ class ModernGLStoryRenderer:
             ),
         }
         title, lesson, color = endings[outcome]
-        ts = self._font_lg.render(title, True, color)
-        ls = self._font_md.render(lesson, True, (240, 240, 245))
+        room = self.width - 80
+        ts = fit_text(self._font_lg, title, color, room)
+        ls = fit_text(self._font_md, lesson, (240, 240, 245), room)
+        elapsed = int(max(0.0, 300.0 - self._remaining_sec))
+        score = (
+            f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
+            f"Voces del rumor: {self._voices}/3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
+        )
+        ss = fit_text(self._font_sm, score, (228, 196, 128), room)
+        self._hud_surface.blit(ss, ((self.width - ss.get_width()) // 2, cy + 48))
         sub = self._font_sm.render("Pulsa [R] para Reiniciar  |  [Q] para Salir", True, (185, 190, 210))
         self._hud_surface.blit(ts, ((self.width - ts.get_width()) // 2, cy - 65))
         self._hud_surface.blit(ls, ((self.width - ls.get_width()) // 2, cy))
-        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 72))
+        self._hud_surface.blit(sub, ((self.width - sub.get_width()) // 2, cy + 100))
 
     def close(self) -> None:
         pygame.quit()
