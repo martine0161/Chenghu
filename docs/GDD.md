@@ -26,8 +26,10 @@ The title screen (and the pause menu) states, in Spanish:
 | Pierdes | Time runs out, or the rumor grows until it catches you. |
 
 During the match the HUD shows the clock, the number of witnesses debunked, a
-three-slot meter of people who believe the rumor (`LO CREEN`) and the current step (`Paso 1 de 2` find the proof,
-`Paso 2 de 2` question the witness) with a direction arrow and distance.
+three-slot meter of convinced people (`PERSONAS CONVENCIDAS`) and the current step
+(`Paso 1 de 2` find the proof, `Paso 2 de 2` question the witness) with a direction
+arrow and distance. A proof already in hand takes priority over the story order.
+Examining a proof shows a drawing of it for 7 seconds.
 
 ## Flow
 
@@ -51,7 +53,7 @@ can be questioned; talking earlier never punishes.
 
 ## Interrogation
 
-Two questions per witness, three answers each, shuffled, 15 seconds per question:
+Two questions per witness, three answers each, shuffled, 30 seconds per question:
 
 1. **Doubt the story:** pick the question that separates what was seen from what
    was assumed.
@@ -69,7 +71,7 @@ and a winged official cap.
 | Event | Effect |
 |-------|--------|
 | Both questions right | The witness calms down |
-| Wrong answer, or silence for 15 s | +1 rumor voice; a wrong answer disappears and the conversation goes on |
+| Wrong answer, or silence for 30 s | +1 rumor voice; a wrong answer disappears and the conversation goes on |
 | 120 s without calming anyone | +1 rumor voice |
 
 The interrogation keeps the proof found on screen. Answers are picked with `1`,
@@ -80,7 +82,8 @@ the match.
 The rumor starts with 1 believer of 3, so the second mistake releases the tiger.
 Each new one is announced (*«Ahora DOS personas aseguran que hay un tigre»*,
 then *«TRES personas lo aseguran: ¡el tigre es real!»*). The game says who
-believes, never what comes next, so the tiger is still a surprise.
+believes, never what comes next, so the tiger is still a surprise. After the
+first new believer a dark shadow of a tiger lurks beside the plaza.
 
 ## The Chase
 
@@ -124,4 +127,5 @@ the rumor grow.
 
 Townsfolk walk and gossip with lines that match the rumor level, stop when
 approached and flee once the tiger is real. A giant claw shadow sways on the
-plaza wall: it is what the magistrate takes for the beast.
+plaza wall: it is what the magistrate takes for the beast, and it disappears once
+the player explains it.
