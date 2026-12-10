@@ -6,6 +6,8 @@ import moderngl
 import numpy as np
 import pygame
 import pytest
+from main import render_frame
+from modules.rendering.infrastructure.moderngl_renderer import MOON_LIGHT_DIR
 from modules.rendering.public import ModernGLStoryRenderer, load_glb_parts
 from session import GameSession
 from shared.clock import FakeClock
@@ -136,3 +138,46 @@ def test_decimation_shrinks_characters_and_keeps_their_height() -> None:
     assert 1000 < light_count < full_count * 0.4
     heights = np.concatenate([p.vertices[:, 1] for p in light])
     assert abs(float(heights.max() - heights.min()) - 1.92) < 0.05
+
+
+def _hidden_renderer() -> ModernGLStoryRenderer:
+    try:
+        return ModernGLStoryRenderer(width=320, height=240, hidden=True)
+    except (pygame.error, moderngl.Error, RuntimeError) as exc:
+        pytest.skip(f"No OpenGL 3.3 Core context available: {exc}")
+
+
+def test_particles_are_drawn_larger_than_a_pixel() -> None:
+    renderer = _hidden_renderer()
+    try:
+        ctx = renderer.ctx
+        target = ctx.simple_framebuffer((64, 64), components=4)
+        target.use()
+        target.clear(0.0, 0.0, 0.0, 1.0)
+        ctx.disable(moderngl.DEPTH_TEST)
+        identity = np.eye(4, dtype="f4").tobytes()
+        prog = renderer._particle_prog
+        prog["u_view"].write(identity)
+        prog["u_proj"].write(identity)
+        prog["u_time"].value = 0.0
+        prog["u_color"].value = (1.0, 1.0, 1.0)
+        # One particle in the middle of clip space.
+        vbo = ctx.buffer(np.array([0.0, 0.0, 0.0, 0.0], dtype="f4").tobytes())
+        ctx.vertex_array(prog, [(vbo, "3f 1f", "in_pos", "in_phase")]).render(moderngl.POINTS)
+
+        pixels = np.frombuffer(target.read(components=4), dtype=np.uint8).reshape(64, 64, 4)
+
+        assert int((pixels[:, :, 0] > 0).sum()) > 4
+    finally:
+        renderer.close()
+
+
+def test_the_visible_moon_is_where_the_shadows_come_from() -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        render_frame(renderer, session, paused=False)
+
+        assert renderer._sky_prog["u_moon_dir"].value == pytest.approx(MOON_LIGHT_DIR)
+    finally:
+        renderer.close()

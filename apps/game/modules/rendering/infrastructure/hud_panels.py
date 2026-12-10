@@ -42,6 +42,7 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         (
             "si se acaba el tiempo, o si el rumor crece tanto que te alcanza.",
             "El rumor crece cuando te equivocas, callas o tardas demasiado.",
+            "Ya tiene 1 voz de 3: solo aguantas 1 error.",
         ),
         RED,
     ),
@@ -98,7 +99,7 @@ def draw_interrogation(
     accent: tuple[int, int, int],
 ) -> None:
     width = target.get_width() - 100
-    height = 322
+    height = 372
     x, y = 50, target.get_height() - height - 18
     _box(target, pygame.Rect(x, y, width, height), (10, 12, 22, 236), accent)
     text_x = x + 22
@@ -119,7 +120,11 @@ def draw_interrogation(
         target.blit(fonts.md.render(part, True, color), (text_x, line_y))
         line_y += 28
 
-    option_y = y + 112
+    if dialogue.clue:
+        for row, part in enumerate(wrap_text(fonts.xs, f"Tu prueba: {dialogue.clue}", room)[:2]):
+            target.blit(fonts.xs.render(part, True, GREEN), (text_x, y + 106 + row * 21))
+
+    option_y = y + 154
     for number, option in enumerate(dialogue.options, start=1):
         rect = pygame.Rect(text_x, option_y, room, 46)
         # Every answer looks the same on purpose.
@@ -128,7 +133,10 @@ def draw_interrogation(
         target.blit(label, (rect.x + 16, rect.y + (46 - label.get_height()) // 2))
         option_y += 54
 
-    bar = pygame.Rect(text_x, y + height - 28, room, 10)
+    hint = fonts.xs.render("Responde con las teclas 1, 2 o 3", True, MUTED)
+    target.blit(hint, (text_x, y + height - 54))
+
+    bar = pygame.Rect(text_x, y + height - 24, room, 10)
     pygame.draw.rect(target, (60, 62, 82), bar, border_radius=5)
     fill = bar.copy()
     fill.width = max(1, int(bar.width * dialogue.time_left))
