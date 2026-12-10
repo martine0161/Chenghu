@@ -61,17 +61,17 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="Quietas, sí... pero eran rayas de tigre. ¿Qué otra cosa iban a ser?",
                 answers=(
                     Answer(
-                        "Una tela de su puesto, teñida hoy y colgada para que seque.",
+                        "Una tela de su propio puesto, teñida hoy y colgada para que seque.",
                         "Es... es mi seda. La teñí esta tarde. Nunca hubo rayas de nada.",
                         correct=True,
                     ),
                     Answer(
-                        "Un trozo de piel que el tigre dejó al rozar con el clavo.",
-                        "¡Piel de tigre! ¡Y la tiene usted en la mano!",
+                        "La capa del forastero, que se rasgó al pasar junto al clavo.",
+                        "¡Su capa rota! ¡Entonces la bestia lo atacó a él primero!",
                     ),
                     Answer(
-                        "La capa del forastero, manchada con sangre de un animal.",
-                        "¡Sangre! ¡Ese hombre alimenta a la bestia!",
+                        "Una alfombra vieja de su carro, que se enganchó al bajarla.",
+                        "¿Una alfombra? ¡Ese hombre no vende alfombras! No me engañe.",
                     ),
                 ),
             ),
@@ -104,17 +104,17 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="No lo vi... ¿pero las huellas? ¡Algún animal dejó eso!",
                 answers=(
                     Answer(
-                        "Un perro que vino a comer: un felino esconde las uñas.",
+                        "Un perro que vino a comer, porque un felino esconde las uñas.",
                         "Uñas... como las del perro del carnicero. Me asusté de un perro.",
                         correct=True,
                     ),
                     Answer(
-                        "Una cría de tigre, que dejó huellas pequeñas y huesos.",
-                        "¿Una cría? ¡Entonces la madre anda cerca!",
+                        "Un gato del mercado, porque las huellas junto al cuenco son pequeñas.",
+                        "¿Un gato? ¡Un gato no tumba vasijas así! Era algo más grande.",
                     ),
                     Answer(
-                        "Un tigre hambriento, que marcó las uñas al saltar al cuenco.",
-                        "¡Hambriento! ¡Y todavía debe tener hambre!",
+                        "Un cerdo suelto, porque dejó marcas mientras buscaba entre los huesos.",
+                        "¿Un cerdo? ¿Y dónde ve usted pezuñas? ¡Eso tiene uñas!",
                     ),
                 ),
             ),
@@ -147,17 +147,17 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
                 witness_line="Se mecen, sí... Entonces, ¿qué es lo que se mueve ahí?",
                 answers=(
                     Answer(
-                        "La rama, que a contraluz dibuja una garra enorme en el muro.",
+                        "El pino, que tapa el farol y agranda su sombra por todo el muro.",
                         "Una rama... Casi doy la alarma por la sombra de una rama.",
                         correct=True,
                     ),
                     Answer(
-                        "Un tigre subido al pino, que asoma la garra junto al farol.",
-                        "¡En el pino! ¡Va a saltar sobre nosotros!",
+                        "Un guante olvidado, que cuelga torcido justo al lado del farol.",
+                        "¿Un guante del tamaño de un carro? ¡No me tome por tonta!",
                     ),
                     Answer(
-                        "Un guardia que alza su lanza torcida al lado del farol.",
-                        "¡Una lanza no tiene garras! ¡No me tome por tonta!",
+                        "Un trapo de cinco puntas, que cuelga torcido delante del farol.",
+                        "Un trapo se agita sin parar. ¡Eso abre y cierra los dedos!",
                     ),
                 ),
             ),

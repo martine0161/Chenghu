@@ -11,7 +11,7 @@ EFFECTS: tuple[tuple[str, str, str], ...] = (
     ("F5", "msaa", "Antialiasing (MSAA 4x)"),
     ("F6", "reflections", "Suelo mojado (reflexión planar)"),
     ("F7", "lights", "Luces de faroles (Blinn-Phong)"),
-    ("F8", "fog", "Niebla exponencial"),
+    ("F8", "fog", "Niebla exponencial al cuadrado"),
     ("F9", "tonemap", "Tone mapping (ACES)"),
 )
 

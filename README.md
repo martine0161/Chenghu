@@ -60,7 +60,7 @@ npm run test:web
 | `W A S D` / `Shift` / mouse | Move, run, look |
 | `E` | Examine clues, confront witnesses, listen to townsfolk |
 | `F` or right click | Fear Vision |
-| `1` / `2` / `3` | Answer a witness (15 s per question) |
+| `1` / `2` / `3` | Answer a witness (30 s per question) |
 | `A` / `D` | Dodge the tiger's pounce during the chase |
 | `Esc` | Pause (`Q` quits from the pause menu) |
 | `R` | Play again (from the pause or ending screen) |
@@ -79,7 +79,7 @@ npm run test:web
 | Planar reflection on the wet ground, weighted by Fresnel (`F6`) | `shaders.py`, `moderngl_renderer.py` |
 | Multi-pass bloom over a five-level mip chain (`F4`) | `bloom.py` |
 | 4x multisample anti-aliasing in an HDR framebuffer (`F5`) | `moderngl_renderer.py` |
-| Three Blinn-Phong point lights, diffuse garland glow, exponential fog, Fresnel auras, ACES tone mapping | `shaders.py`, `moderngl_renderer.py` |
+| Three Blinn-Phong point lights, diffuse garland glow, squared exponential fog, Fresnel auras, ACES tone mapping | `shaders.py`, `moderngl_renderer.py` |
 
 ![Live technique panel](docs/screenshots/techniques.jpg)
 

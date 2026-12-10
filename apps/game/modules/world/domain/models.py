@@ -300,7 +300,8 @@ class WorldState:
     def set_tiger_stage(self, stage: int) -> None:
         self.tiger.stage = max(1, min(3, stage))
         if stage == 2:
-            self.tiger.pos = Vec3(0.0, 0.0, -14.0)
+            # A warning in the corner of the eye: beside the street, never in the way.
+            self.tiger.pos = Vec3(6.8, 0.0, -23.0)
         elif stage >= 3:
             # Born behind the player, never on top of them, and it roars before charging.
             self.tiger.pos = Vec3(0.0, 0.0, self.player.pos.z - TIGER_SPAWN_GAP)

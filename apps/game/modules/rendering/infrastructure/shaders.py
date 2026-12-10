@@ -250,7 +250,8 @@ void main() {
         float atten = 1.0 / (1.0 + 0.07 * dist + 0.018 * dist * dist);
         float diff = max(dot(N, L), 0.0);
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.35;
+        // A light behind the surface cannot make it shine.
+        float spec = diff > 0.0 ? pow(max(dot(N, H), 0.0), 28.0) * 0.35 : 0.0;
         lighting += u_light_col[i] * (diff + spec) * atten * 1.15;
     }
 

@@ -7,9 +7,12 @@ import numpy as np
 import pygame
 import pytest
 from main import render_frame
+from modules.rendering.infrastructure import moderngl_renderer
 from modules.rendering.infrastructure.moderngl_renderer import MOON_LIGHT_DIR
 from modules.rendering.infrastructure.shaders import SCENE_VERT
 from modules.rendering.public import ModernGLStoryRenderer, load_glb_parts
+from modules.rumor.public import SectorId
+from pyglm import glm
 from session import GameSession
 from shared.clock import FakeClock
 
@@ -233,10 +236,10 @@ def test_the_reflection_is_lit_from_the_mirrored_camera(monkeypatch: pytest.Monk
         seen: dict[bool, tuple[float, ...]] = {}
         original = renderer._draw_claw_wall
 
-        def spy(ticks_s: float) -> None:
+        def spy(ticks_s: float, **kwargs) -> None:
             if not renderer._shadow_pass:
                 seen[renderer._reflection_pass] = renderer._scene_prog["u_cam_pos"].value
-            original(ticks_s)
+            original(ticks_s, **kwargs)
 
         monkeypatch.setattr(renderer, "_draw_claw_wall", spy)
 
@@ -289,5 +292,85 @@ def test_every_story_character_looks_different(monkeypatch: pytest.MonkeyPatch) 
 
         assert len(looks) == 4
         assert len(set(looks.values())) == 4
+    finally:
+        renderer.close()
+
+
+@pytest.mark.parametrize(("debunked", "casts_claw"), [(False, True), (True, False)])
+def test_the_claw_shadow_disappears_once_it_is_explained(
+    monkeypatch: pytest.MonkeyPatch, debunked: bool, casts_claw: bool
+) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        if debunked:
+            session._rumor.inspect_clue(SectorId.CONDEMNATION)
+            session._rumor.confront_witness(SectorId.CONDEMNATION, present_evidence=True)
+        calls: list[float] = []
+        original = moderngl_renderer.claw_strokes
+
+        def spy(ticks_s: float):
+            calls.append(ticks_s)
+            return original(ticks_s)
+
+        monkeypatch.setattr(moderngl_renderer, "claw_strokes", spy)
+
+        render_frame(renderer, session, paused=False)
+
+        assert bool(calls) is casts_claw
+    finally:
+        renderer.close()
+
+
+def _street_pixels(renderer: ModernGLStoryRenderer, session: GameSession) -> np.ndarray:
+    """The middle of the screen, where the HUD never draws."""
+    render_frame(renderer, session, paused=False)
+    raw = np.frombuffer(renderer.ctx.screen.read(components=3), dtype=np.uint8)
+    frame = raw.reshape(renderer.height, renderer.width, 3)
+    return frame[renderer.height // 4 : renderer.height * 3 // 4].astype(np.int16)
+
+
+def test_the_3d_geometry_reaches_the_screen(monkeypatch: pytest.MonkeyPatch) -> None:
+    renderer = _hidden_renderer()
+    try:
+        session = GameSession(clock=FakeClock(), skip_awakening=True)
+        full = _street_pixels(renderer, session)
+        monkeypatch.setattr(renderer, "_emit", lambda mesh, model: None)
+
+        sky_only = _street_pixels(renderer, session)
+
+        changed = (np.abs(full - sky_only).max(axis=2) > 25).mean()
+        assert changed > 0.5, f"only {changed:.0%} of the view comes from 3D geometry"
+    finally:
+        renderer.close()
+
+
+def test_a_lantern_behind_a_surface_adds_no_shine() -> None:
+    renderer = _hidden_renderer()
+    try:
+        render_frame(renderer, GameSession(clock=FakeClock(), skip_awakening=True), paused=False)
+        prog = renderer._scene_prog
+        target = renderer.ctx.simple_framebuffer((64, 64), components=3)
+        target.use()
+        # Looking almost along the top of a slab, with the light just under it on the
+        # far side: the half vector points up although the light cannot reach the top.
+        eye = glm.vec3(0.0, 8.7, 4.0)
+        centre = glm.vec3(0.0, 8.0, 0.0)
+        view = glm.lookAt(eye, centre, glm.vec3(0, 1, 0))
+        projection = glm.perspective(glm.radians(8.0), 1.0, 0.1, 50.0)
+        prog["u_view"].write(moderngl_renderer._mat4_bytes(view))
+        prog["u_proj"].write(moderngl_renderer._mat4_bytes(projection))
+        prog["u_cam_pos"].value = tuple(eye)
+        prog["u_light_pos"].value = [(0.0, 7.6, -4.0)] * 3
+        prog["u_light_col"].value = [(1.0, 1.0, 1.0)] * 3
+
+        def top_of_the_slab(lights: int) -> bytes:
+            prog["u_lights_on"].value = lights
+            target.clear(0.0, 0.0, 0.0)
+            renderer.ctx.enable(moderngl.DEPTH_TEST)
+            renderer._draw_box(0.0, 7.9, 0.0, 6.0, 0.2, 6.0, (0.4, 0.4, 0.4, 1.0))
+            return target.read(viewport=(32, 32, 1, 1), components=3)
+
+        assert top_of_the_slab(1) == top_of_the_slab(0)
     finally:
         renderer.close()

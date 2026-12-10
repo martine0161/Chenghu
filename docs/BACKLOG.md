@@ -15,7 +15,7 @@ ordered by impact. Size: S (under an hour), M (a few hours), L (more).
 | # | Weakness | Suggested fix | Size |
 |---|----------|---------------|------|
 | 3 | No gamma/sRGB handling | Linearize textures and encode after tone mapping, then retune lights | M |
-| 4 | The claw wall hides the pagoda; the tiger reads as stacked blocks up close and its see-through stage looks like a bear | Narrow the wall; replace the tiger model | M |
+| 4 | The claw wall hides the pagoda; the tiger reads as stacked blocks up close and its shadow stage is hard to read as a tiger | Narrow the wall; replace the tiger model | M |
 
 ## Delivery
 

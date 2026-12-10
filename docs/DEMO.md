@@ -35,7 +35,7 @@ Spoken lines are in Spanish, ready to read aloud.
 | `F5` | MSAA 4x (subtle on a projector) | "Cada píxel guarda cuatro muestras de cobertura y profundidad para suavizar los bordes, sin ejecutar el shader cuatro veces." |
 | `F6` | Planar reflection | "El mundo se dibuja otra vez reflejado bajo el piso; el efecto Fresnel decide cuánto refleja." |
 | `F7` | Point lights (Blinn-Phong) | "Tres faroles aportan luz difusa y especular que se atenúa con la distancia." |
-| `F8` | Exponential fog (clearest during the chase) | "El color se mezcla con la niebla según la distancia." |
+| `F8` | Squared exponential fog (clearest during the chase) | "El color se mezcla con la niebla según la distancia." |
 | `F9` | ACES tone mapping | "La imagen se calcula en alto rango dinámico y se comprime a la pantalla sin quemar las luces." |
 
 ## If something goes wrong

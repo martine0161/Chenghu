@@ -15,6 +15,7 @@ from pyglm import glm
 
 from .bloom import BloomChain
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
+from .clue_art import draw_clue_card
 from .clue_props import build_clue_props
 from .costumes import COSTUMES, SHAPES, lathe_vertices
 from .effects import GraphicsSettings, ending_fade
@@ -26,7 +27,9 @@ from .hud_panels import (
     draw_flash,
     draw_interrogation,
     draw_rules_card,
+    ending_copy,
 )
+from .objective import next_objective
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .shaders import (
     MAX_BLOBS,
@@ -816,7 +819,8 @@ class ModernGLStoryRenderer:
                     rim_power=3.0,
                 )
 
-            self._draw_claw_wall(ticks_s)
+            # Once the player explains the shadow, the wall is just a wall.
+            self._draw_claw_wall(ticks_s, shadow=sector_states.get("condemnation") != "debunked")
 
             # Guardian lions at the entrance
             if self._mesh_lion:
@@ -875,10 +879,8 @@ class ModernGLStoryRenderer:
             )
 
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
-            active_sector_id = next(
-                (sid for sid, _, _, _, _ in layouts if sector_states.get(sid, "pending") in ("pending", "clue_found")),
-                None,
-            )
+            objective = next_objective([layout[0] for layout in layouts], sector_states)
+            active_sector_id = objective[0] if objective else None
             if outcome == "awakening":
                 pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
                 if pt is not None:
@@ -1289,7 +1291,9 @@ class ModernGLStoryRenderer:
             self._scene_prog["u_rim_power"].value = rim_p
             self._emit(self._shapes[piece.shape], m)
 
-    def _draw_tiger_face(self, tiger_model: glm.mat4, *, roaring: bool, ticks_s: float) -> None:
+    def _draw_tiger_face(
+        self, tiger_model: glm.mat4, *, roaring: bool, ticks_s: float, eyes_only: bool = False
+    ) -> None:
         """Glaring eyes and open jaws: the stock model looks friendly without them."""
 
         def part(x, y, z, sx, sy, sz, color, *, roll=0.0, glow=0.0) -> None:
@@ -1303,6 +1307,8 @@ class ModernGLStoryRenderer:
             part(side * 0.25, 1.17, 3.0, 0.19, 0.055, 0.06, (1.0, 0.04, 0.0, 1.0),
                  roll=side * 0.45, glow=2.6 if roaring else 1.7)
             part(side * 0.26, 1.25, 3.02, 0.28, 0.07, 0.08, (0.05, 0.02, 0.01, 1.0), roll=side * 0.45)
+        if eyes_only:
+            return
         gape = 0.24 if roaring else 0.15 + 0.02 * math.sin(ticks_s * 9.0)
         part(0.0, 0.84 - gape / 2, 3.1, 0.24, gape, 0.08, (0.16, 0.0, 0.0, 1.0))
         ivory = (0.98, 0.93, 0.80, 1.0)
@@ -1313,7 +1319,7 @@ class ModernGLStoryRenderer:
                 part(side * 0.12, y - height / 2, 3.18, width, height, 0.045, ivory, glow=0.2)
                 y -= height
 
-    def _draw_claw_wall(self, ticks_s: float) -> None:
+    def _draw_claw_wall(self, ticks_s: float, *, shadow: bool) -> None:
         """A lamp-lit plaster wall with the swaying shadow the third witness fears."""
         self._draw_box(
             0.0, WALL_HEIGHT / 2, WALL_Z, WALL_WIDTH, WALL_HEIGHT, 0.3,
@@ -1322,7 +1328,7 @@ class ModernGLStoryRenderer:
         self._draw_box(
             0.0, WALL_HEIGHT + 0.15, WALL_Z, WALL_WIDTH + 0.5, 0.3, 0.6, (0.22, 0.07, 0.06, 1.0)
         )
-        for index, stroke in enumerate(claw_strokes(ticks_s)):
+        for index, stroke in enumerate(claw_strokes(ticks_s) if shadow else ()):
             # Each stroke sits a hair further out, so overlaps do not flicker.
             m = glm.translate(glm.mat4(1.0), glm.vec3(stroke.x, stroke.y, WALL_Z + 0.17 + index * 0.001))
             m = glm.rotate(m, stroke.angle, glm.vec3(0, 0, 1))
@@ -1368,14 +1374,15 @@ class ModernGLStoryRenderer:
             if stage == 2:
                 # A shadow of a tiger: see-through, so it must not cast one itself.
                 if not self._shadow_pass:
+                    self._draw_tiger_face(tm, roaring=False, ticks_s=ticks_s, eyes_only=True)
                     self._translucent.append(
                         lambda: self._draw_mesh_parts(
                             self._mesh_tiger,
                             tm,
-                            tint=(0.35, 0.08, 0.12, 0.48),
-                            emissive=0.15,
-                            rim_color=(1.0, 0.18, 0.22),
-                            rim_power=1.8,
+                            tint=(0.06, 0.02, 0.03, 0.62),
+                            emissive=0.0,
+                            rim_color=(0.75, 0.10, 0.08),
+                            rim_power=3.6,
                         )
                     )
             else:
@@ -1482,6 +1489,10 @@ class ModernGLStoryRenderer:
                 self._draw_dialogue_card("friend", prompt_lines, (70, 215, 235))
             elif any(prompt_lines):
                 self._draw_bottom_banner([line for line in prompt_lines if line])
+            if panel.clue_card is not None and not self._paused:
+                draw_clue_card(
+                    self._hud_surface, self._font_md, self._font_sm, panel.clue_card, panel.clue_card_text
+                )
             if panel.flash_kind is not None:
                 draw_flash(self._hud_surface, self._fonts(), panel.flash_kind, panel.flash_strength)
 
@@ -1574,7 +1585,7 @@ class ModernGLStoryRenderer:
         for text, color in (
             (f"TIEMPO {mins:02d}:{secs:02d}", (255, 120, 105) if rem <= 60 else (245, 240, 230)),
             (f"TESTIGOS DESMENTIDOS {debunked}/{total}", (140, 245, 190)),
-            ("LO CREEN", (255, 175, 120)),
+            ("PERSONAS CONVENCIDAS", (255, 175, 120)),
         ):
             surface = self._font_sm.render(text, True, color)
             self._hud_surface.blit(surface, (x, 15))
@@ -1613,15 +1624,15 @@ class ModernGLStoryRenderer:
         elif outcome == "climax_chase":
             target_label, target_pos = "PORTÓN VERDE", gate_pos
         elif outcome == "in_progress":
+            objective = next_objective([layout[0] for layout in layouts], sector_states)
             for sid, _, clue, _, witness in layouts:
-                st = sector_states.get(sid, "pending")
+                if objective is None or sid != objective[0]:
+                    continue
                 es_name = SECTOR_LABELS_ES.get(sid, sid.upper())
-                if st == "pending":
+                if objective[1] == "clue":
                     target_label, target_pos = f"Paso 1 de 2: busca la prueba en {es_name}", clue
-                    break
-                if st == "clue_found":
+                else:
                     target_label, target_pos = f"Paso 2 de 2: interroga al testigo de {es_name}", witness
-                    break
         if target_label is None or target_pos is None:
             return
         dx, dz = target_pos[0] - player_pos[0], target_pos[2] - player_pos[2]
@@ -1684,29 +1695,7 @@ class ModernGLStoryRenderer:
         overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
         overlay.fill((8, 9, 16, int(225 * opacity)))
         self._hud_surface.blit(overlay, (0, 0))
-        endings = {
-            "victory_full": (
-                "VICTORIA PLENA — LA VERDAD DISIPÓ EL MIEDO",
-                "La mentira muere cuando alguien mira los hechos. No dejaste que tuviera cuerpo.",
-                (90, 245, 175),
-            ),
-            "victory_bitter": (
-                "VICTORIA AMARGA — FRENASTE AL TIGRE, PERO QUEDÓ DUDA",
-                "Evitaste la tragedia a tiempo, pero una mentira ya echó raíz en el mercado.",
-                (255, 215, 105),
-            ),
-            "defeat_caught": (
-                "DERROTA — TRES PERSONAS HICIERON AL TIGRE",
-                "Nadie vio un tigre... hasta que tres voces lo señalaron. Toda difamación tiene precio.",
-                (255, 85, 85),
-            ),
-            "defeat_timeout": (
-                "DERROTA — EL SILENCIO ALIMENTÓ LA MENTIRA",
-                "Se acabaron los 5 minutos y el miedo cerró el mercado.",
-                (255, 145, 85),
-            ),
-        }
-        title, lesson, color = endings[outcome]
+        title, lesson, color = ending_copy(outcome, self._voices)
         room = self.width - 80
         ts = fit_text(self._font_lg, title, color, room)
         ls = fit_text(self._font_md, lesson, (240, 240, 245), room)
@@ -1716,7 +1705,7 @@ class ModernGLStoryRenderer:
         elapsed = int(max(0.0, 300.0 - self._remaining_sec))
         score = (
             f"Escenas resueltas: {self._debunked}/{self._total}   ·   "
-            f"Personas que lo creen: {self._voices} de 3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
+            f"Personas convencidas: {self._voices} de 3   ·   Tiempo: {elapsed // 60:02d}:{elapsed % 60:02d}"
         )
         proverb = fit_text(self._font_sm, f"«{PROVERB}»", (255, 210, 110), room)
         rows = [(ts, cy - 185), (ls, cy - 122), (proverb, cy - 78)]
