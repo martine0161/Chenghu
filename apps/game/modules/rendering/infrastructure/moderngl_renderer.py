@@ -536,16 +536,22 @@ class ModernGLStoryRenderer:
                 if name in prog:
                     prog[name].value = value
 
+    def _configure_texture(self, tex: moderngl.Texture, *, repeat: bool = True) -> None:
+        tex.build_mipmaps()
+        tex.repeat_x = repeat
+        tex.repeat_y = repeat
+        tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        max_aniso = float(getattr(self.ctx, "max_anisotropy", 1.0))
+        if max_aniso > 1.0:
+            tex.anisotropy = min(8.0, max_aniso)
+
     def _load_texture(self, path: Path) -> moderngl.Texture | None:
         if not path.exists():
             return None
         try:
             img = Image.open(path).convert("RGBA").transpose(Image.Transpose.FLIP_TOP_BOTTOM)
             tex = self.ctx.texture(img.size, 4, img.tobytes())
-            tex.build_mipmaps()
-            tex.repeat_x = True
-            tex.repeat_y = True
-            tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            self._configure_texture(tex, repeat=True)
             return tex
         except OSError:
             return None
@@ -573,8 +579,7 @@ class ModernGLStoryRenderer:
                 tex: moderngl.Texture | None = None
                 if p.texture_rgba is not None and p.texture_size is not None:
                     tex = self.ctx.texture(p.texture_size, 4, p.texture_rgba)
-                    tex.build_mipmaps()
-                    tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+                    self._configure_texture(tex, repeat=True)
                 gpu_parts.append(_GpuPart(vao=vao, texture=tex, base_color=p.base_color))
             return gpu_parts
         except (OSError, ValueError, KeyError, RuntimeError):
