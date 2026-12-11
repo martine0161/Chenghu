@@ -11,12 +11,13 @@ from dataclasses import dataclass
 from modules.archive.public import MatchArchivePort
 from modules.audio.public import AudioPort, NullAudioAdapter
 from modules.rumor.public import (
-    BROKEN,
     ENDING_NARRATIONS,
     INTERROGATIONS,
     SEEING,
     SILENCE_REACTION,
     STEP_HINTS,
+    TRUTH,
+    WONDERING,
     Answer,
     BeliefEscalated,
     GameOutcome,
@@ -40,12 +41,18 @@ FRIEND_GREETING = "¡Ey! Dicen que hay un tigre. Nadie lo vio... pero ya todos l
 # Close enough to see who is talking.
 CALLOUT_RADIUS = 5.0
 QUESTION_SEC = 30.0
-# How close to the witness's footprints the player can look from there.
-VIEW_RADIUS = 1.8
-# Once seen, only standing right on them offers it again.
-VIEW_AGAIN_RADIUS = 0.9
-# Stepping this far from the footprints breaks the picture apart.
-VIEW_BROKEN_AT = 1.4
+# The meter of the angle hunt shows up within this distance of what to look at.
+HUNT_RANGE = 12.0
+# Hold the right angle this long and the pieces lock.
+HOLD_SEC = 0.8
+# After this long hunting, footprints show where to stand.
+HINT_AFTER_SEC = 20.0
+# The reveal: the tiger, then the same pieces turning into the truth.
+MORPH_AT_SEC = 3.0
+MORPH_SEC = 1.4
+REVEAL_SEC = 6.5
+# Each of these readings plays a higher beep.
+METER_STEPS = (0.4, 0.65, 0.85)
 # How long the drawing of a proof stays on screen.
 CLUE_CARD_SEC = 7.0
 # Walking this far from the proof puts its drawing away.
@@ -74,6 +81,16 @@ def deal_places(rng: random.Random) -> list[int]:
         rng.shuffle(places)
         if all(a != b for a, b in itertools.pairwise(places)):
             return places
+
+
+@dataclass(frozen=True)
+class AngleHunt:
+    """The player is looking for the angle from which a proof makes sense."""
+
+    sector_id: str
+    match: float
+    hold: float
+    hint: bool
 
 
 @dataclass
@@ -119,8 +136,13 @@ class GameSession:
         self.active_dialogue: ActiveDialogue | None = None
         self._answers_open_at = clock.now()
         self._announced_sectors: set[SectorId] = set()
-        self._looking: SectorId | None = None
-        self._viewed: set[SectorId] = set()
+        # Angle hunt: since when each proof is waiting, and which are understood.
+        self._hunt_since: dict[SectorId, float] = {}
+        self._solved: set[SectorId] = set()
+        self._aligned: tuple[SectorId, float] | None = None
+        self._reveal: tuple[SectorId, float] | None = None
+        self._truth_told = False
+        self._meter_step = 0
         self.mistakes: list[str] = []
         self._mistake_cause = ""
         self._escaped = False
@@ -151,7 +173,7 @@ class GameSession:
         self._rumor.finish_awakening()
         self._world.stand_up()
         self._audio.play_cue("guide_start")
-        self.status_banner = "Escucha a la vendedora de sedas. Después mira desde donde ella miró."
+        self.status_banner = "Escucha a la vendedora de sedas. Después busca su prueba: con [F] brilla."
 
     @property
     def status_banner(self) -> str:
@@ -188,6 +210,7 @@ class GameSession:
 
     def _on_tiger_materialized(self, _event: TigerMaterialized) -> None:
         self.active_dialogue = None
+        self._reveal = None
         self._world.set_tiger_stage(3)
         self._audio.set_tension(3)
         self._audio.play_cue("tiger_roar")
@@ -257,14 +280,16 @@ class GameSession:
             self._answer_with_silence()
             snap = self._rumor.snapshot()
 
-        if self.active_dialogue is None:
+        if self._reveal is not None and snap.outcome == GameOutcome.IN_PROGRESS:
+            self._play_reveal(now)  # the player watches: no moving until it ends
+        elif self.active_dialogue is None:
             self._world.look(dyaw, dpitch)
             stride = self._stride()
             self._world.move(forward, strafe, dt, sprint=sprint)
             if self._stride() != stride:
                 self._audio.play_cue("footstep")
             if snap.outcome == GameOutcome.IN_PROGRESS:
-                self._check_viewpoint()
+                self._check_angle(now)
                 self._check_proximity_callouts(snap)
 
         if snap.outcome == GameOutcome.CLIMAX_CHASE:
@@ -300,55 +325,94 @@ class GameSession:
                     self.status_banner = f'{info.name}: "{info.witness_claim}"'
                 break
 
-    def viewpoint_here(self) -> SectorId | None:
-        """The heard story whose viewpoint the player is standing on, if any."""
-        snap = self._rumor.snapshot()
-        if snap.outcome != GameOutcome.IN_PROGRESS or self.active_dialogue is not None:
-            return None
-        world = self._world.snapshot()
-        for layout in world.layouts:
-            sector_id = SectorId(layout.sector_id)
-            radius = VIEW_AGAIN_RADIUS if sector_id in self._viewed else VIEW_RADIUS
-            if (
-                sector_id in self._announced_sectors
-                and snap.sectors[sector_id].state.value in ("pending", "clue_found")
-                and world.player.pos.distance_xz(layout.view_pos) <= radius
-            ):
-                return sector_id
-        return None
-
-    def _look_as_the_witness(self, sector_id: SectorId) -> None:
-        self._examined = None
-        spot = next(
-            layout.view_pos
+    def _layout(self, sector_id: SectorId):
+        return next(
+            layout
             for layout in self._world.snapshot().layouts
             if layout.sector_id == sector_id.value
         )
-        self._world.look_from(spot)
-        self._looking = sector_id
+
+    def _hunted(self) -> SectorId | None:
+        """The nearest examined proof that still needs its angle."""
+        snap = self._rumor.snapshot()
+        if snap.outcome != GameOutcome.IN_PROGRESS or self.active_dialogue is not None:
+            return None
+        here = self._world.snapshot().player.pos
+        near = [
+            (here.distance_xz(self._layout(sector_id).view_target), sector_id)
+            for sector_id, info in snap.sectors.items()
+            if info.state.value == "clue_found" and sector_id not in self._solved
+        ]
+        distance, sector_id = min(near, key=lambda item: item[0], default=(math.inf, None))
+        return sector_id if distance <= HUNT_RANGE else None
+
+    def angle_hunt(self) -> AngleHunt | None:
+        sector_id = self._hunted()
+        if sector_id is None or self._reveal is not None:
+            return None
+        now = self._clock.now()
+        hold = 0.0
+        if self._aligned is not None and self._aligned[0] == sector_id:
+            hold = min(1.0, (now - self._aligned[1]) / HOLD_SEC)
+        waited = now - self._hunt_since.get(sector_id, now)
+        return AngleHunt(
+            sector_id=sector_id.value,
+            match=self._world.angle_match(self._layout(sector_id)),
+            hold=hold,
+            hint=waited >= HINT_AFTER_SEC,
+        )
+
+    def _check_angle(self, now: float) -> None:
+        hunt = self.angle_hunt()
+        if hunt is None:
+            self._aligned = None
+            self._meter_step = 0
+            return
+        sector_id = SectorId(hunt.sector_id)
+        step = sum(hunt.match >= level for level in METER_STEPS)
+        if step > self._meter_step:
+            self._audio.play_cue(f"tune_{step}")
+        self._meter_step = step
+        if hunt.match < 1.0:
+            self._aligned = None
+        elif self._aligned is None or self._aligned[0] != sector_id:
+            self._aligned = (sector_id, now)
+        elif now - self._aligned[1] >= HOLD_SEC:
+            self._start_reveal(sector_id, now)
+
+    def _start_reveal(self, sector_id: SectorId, now: float) -> None:
+        self._world.look_from(self._layout(sector_id))
+        self._aligned, self._examined = None, None
+        self._reveal, self._truth_told = (sector_id, now), False
+        self._audio.play_cue("angle_locked")
         self._audio.play_cue(f"thought_see_{sector_id.value}")
         self.status_banner = SEEING[sector_id]
 
-    def _check_viewpoint(self) -> None:
-        if self._looking is None:
-            return
-        world = self._world.snapshot()
-        spot = next(
-            layout.view_pos for layout in world.layouts if layout.sector_id == self._looking.value
-        )
-        if world.player.pos.distance_xz(spot) < VIEW_BROKEN_AT:
-            return
-        sector_id, self._looking = self._looking, None
-        self._viewed.add(sector_id)
-        self._audio.play_cue(f"thought_broke_{sector_id.value}")
-        self.status_banner = f"{BROKEN[sector_id]} Ahora busca la prueba."
+    def _play_reveal(self, now: float) -> None:
+        sector_id, since = self._reveal
+        if not self._truth_told and now - since >= MORPH_AT_SEC:
+            self._truth_told = True
+            self._audio.play_cue(f"thought_truth_{sector_id.value}")
+            self.status_banner = TRUTH[sector_id]
+        if now - since >= REVEAL_SEC:
+            self._reveal = None
+            self._solved.add(sector_id)
+            self.status_banner = f"{TRUTH[sector_id]} Ahora habla con el testigo."
 
-    def viewed_scenes(self) -> tuple[str, ...]:
-        """Sectors whose illusion the player has already seen break."""
-        return tuple(sorted(sector.value for sector in self._viewed))
+    def reveal(self) -> tuple[str, float] | None:
+        """The sector being revealed and how far its tiger has turned into the truth."""
+        if self._reveal is None:
+            return None
+        sector_id, since = self._reveal
+        morph = (self._clock.now() - since - MORPH_AT_SEC) / MORPH_SEC
+        return sector_id.value, max(0.0, min(1.0, morph))
+
+    def solved_scenes(self) -> tuple[str, ...]:
+        """Sectors whose proof the player has seen from the right angle."""
+        return tuple(sorted(sector.value for sector in self._solved))
 
     def interact(self) -> None:
-        if not self.started:
+        if not self.started or self._reveal is not None:
             return
         if self.dismiss_clue_card():
             return
@@ -363,11 +427,6 @@ class GameSession:
             return
 
         if snap.outcome != GameOutcome.IN_PROGRESS or self.active_dialogue is not None:
-            return
-
-        viewpoint = self.viewpoint_here()
-        if viewpoint is not None:
-            self._look_as_the_witness(viewpoint)
             return
 
         target = self.nearest_target()
@@ -387,7 +446,13 @@ class GameSession:
             self._audio.play_cue(f"thought_clue_{sector_id.value}")
             here = self._world.snapshot().player.pos
             self._examined = (sector_id.value, self._clock.now(), here)
-            self.status_banner = f"Encontraste: {sector.clue_text} Ahora habla con el testigo."
+            if sector_id in self._solved:
+                self.status_banner = f"Encontraste: {sector.clue_text} Ahora habla con el testigo."
+            else:
+                self._hunt_since.setdefault(sector_id, self._clock.now())
+                # Waits for the description of the proof to finish.
+                self._audio.play_cue(f"thought_angle_{sector_id.value}")
+                self.status_banner = f"Encontraste: {sector.clue_text} {WONDERING[sector_id]}"
         elif target.kind == TargetKind.DECOY:
             self._audio.play_cue(f"thought_decoy_{sector_id.value}")
             self.status_banner = decoy_thought(sector.decoy_text)
@@ -404,11 +469,17 @@ class GameSession:
                     f'"{sector.witness_claim}" Antes de discutirlo, busca una prueba cerca.'
                 )
                 return
+            if sector_id not in self._solved:
+                if not first_time and not self._audio.is_voice_playing():
+                    self._audio.play_cue("thought_need_angle")
+                self.status_banner = (
+                    f'"{sector.witness_claim}" Antes de responderle, mira su prueba desde el ángulo justo.'
+                )
+                return
             self._ask(sector_id, step=0)
 
     def _ask(self, sector_id: SectorId, step: int) -> None:
         self._examined = None
-        self._looking = None
         interrogation = INTERROGATIONS[sector_id]
         question = interrogation.questions[step]
         self._audio.play_cue(f"witness_{sector_id.value}" if step == 0 else f"ask_{sector_id.value}")
@@ -563,16 +634,19 @@ class GameSession:
             ]
         if self.active_dialogue is not None:
             return []
-        if self._looking is not None:
-            return ["Camina hacia un lado con [A] o [D]", self._fresh_banner()]
-        if self.viewpoint_here() is not None:
-            return ["Pulsa [E] para mirar desde donde miró el testigo", self._fresh_banner()]
+        if self._reveal is not None:
+            return [self._fresh_banner()]
         target = self.nearest_target()
         if target is not None:
             action = "hablar con el testigo" if target.kind == TargetKind.WITNESS else "examinar el objeto"
-            return [f"Pulsa [E] para {action}", self._fresh_banner()]
+            tip = self._fresh_banner()
+            if not tip and target.kind == TargetKind.CLUE and self.angle_hunt() is not None:
+                tip = "Retrocede y muévete hasta que los pedazos encajen."
+            return [f"Pulsa [E] para {action}", tip]
         if self._world.has_townsperson_nearby():
             return ["Pulsa [E] para escuchar al vecino", self._fresh_banner()]
+        if self.angle_hunt() is not None:
+            return ["Muévete y mira la prueba hasta que los pedazos encajen", self._fresh_banner()]
         return [self._fresh_banner()]
 
     def _fresh_banner(self) -> str:

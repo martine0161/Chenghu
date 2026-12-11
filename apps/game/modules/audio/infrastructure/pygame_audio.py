@@ -33,6 +33,17 @@ def synthesize_cue_pcm(cue_id: str, sample_rate: int = SAMPLE_RATE) -> np.ndarra
         t = np.linspace(0.0, 0.22, int(sample_rate * 0.22), False)
         freq = np.linspace(440.0, 190.0, t.size)
         wave = np.sin(2.0 * np.pi * freq * t) * np.exp(-7.0 * t)
+    elif cue_id.startswith("tune_"):
+        # The angle meter: the closer, the higher.
+        pitch = {"tune_1": 523.3, "tune_2": 659.3, "tune_3": 880.0}.get(cue_id, 523.3)
+        t = np.linspace(0.0, 0.12, int(sample_rate * 0.12), False)
+        wave = 0.7 * np.sin(2.0 * np.pi * pitch * t) * np.exp(-14.0 * t)
+    elif cue_id == "angle_locked":
+        t = np.linspace(0.0, 0.70, int(sample_rate * 0.70), False)
+        wave = sum(
+            0.33 * np.sin(2.0 * np.pi * pitch * t) * (t >= start) * np.exp(-4.0 * np.maximum(t - start, 0))
+            for pitch, start in ((659.3, 0.0), (830.6, 0.09), (1318.5, 0.18))
+        )
     elif cue_id == "clue_found":
         t = np.linspace(0.0, 0.28, int(sample_rate * 0.28), False)
         wave = (
@@ -100,8 +111,8 @@ class NullAudioAdapter(AudioPort):
         return False
 
 
-# These must not cut a witness in the middle of their story.
-WAITS_ITS_TURN = ("ending_", "thought_see_", "thought_broke_")
+# These follow another line and must not cut it in the middle.
+WAITS_ITS_TURN = ("ending_", "thought_angle_", "thought_truth_")
 
 
 class PygameAudioAdapter(AudioPort):
@@ -142,8 +153,8 @@ class PygameAudioAdapter(AudioPort):
         try:
             sound = self._cue_cache.get(cue_id) or self._load_cue(cue_id)
             if cue_id in self._voice_cues:
-                # One voice at a time. The ending and the thoughts about the illusion
-                # wait for the last line to finish; any other line replaces it.
+                # One voice at a time. The ending and the follow-up thoughts wait
+                # for the last line to finish; any other line replaces it.
                 channel = pygame.mixer.Channel(VOICE_CHANNEL)
                 if cue_id.startswith(WAITS_ITS_TURN) and channel.get_busy():
                     channel.queue(sound)

@@ -39,8 +39,8 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         "TU MISIÓN",
         (
             "Desmiente a 3 testigos antes de 5 minutos. Con cada uno:",
-            "Escúchalo, párate en sus huellas (E) y muévete: mira qué vio.",
-            "Examina su prueba (con F brilla) y respóndele (teclas 1, 2, 3).",
+            "Escúchalo y examina su prueba (con F brilla).",
+            "Busca el ángulo donde los pedazos encajan, y respóndele (1, 2, 3).",
         ),
         GOLD,
     ),
@@ -245,3 +245,25 @@ def draw_flash(target: pygame.Surface, fonts: Fonts, kind: str, strength: float)
     _box(target, band, (10, 8, 14, alpha * 3 // 4))
     title.set_alpha(alpha)
     _centered(target, title, y)
+
+
+def draw_angle_meter(
+    surface: pygame.Surface, font: pygame.font.Font, match: float, hold: float
+) -> None:
+    """How close the player is to the angle where the pieces fit."""
+    width, height = 340, 16
+    x = (surface.get_width() - width) // 2
+    # Under the objective line, so it never covers the ground.
+    y = 128
+    locked = match >= 1.0
+    colour = GREEN if locked else GOLD
+    label = "¡Ahí! Quédate quieto..." if locked else f"ENCAJE {int(match * 100)} %"
+    text = font.render(label, True, colour)
+    back = pygame.Surface((width + 32, height + text.get_height() + 22), pygame.SRCALPHA)
+    pygame.draw.rect(back, (10, 12, 22, 215), back.get_rect(), border_radius=12)
+    surface.blit(back, (x - 16, y - text.get_height() - 12))
+    surface.blit(text, ((surface.get_width() - text.get_width()) // 2, y - text.get_height() - 6))
+    pygame.draw.rect(surface, (60, 62, 78), (x, y, width, height), border_radius=8)
+    filled = int(width * (hold if locked else match))
+    if filled > 0:
+        pygame.draw.rect(surface, colour, (x, y, filled, height), border_radius=8)

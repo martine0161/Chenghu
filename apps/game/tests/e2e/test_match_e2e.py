@@ -6,17 +6,20 @@ from modules.rumor.public import GameOutcome
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
+from shared.testing import solve_angle
 
 # A warning, a second believer, and then the witness is calmed down.
 STUMBLE = [2, 2, 1, 1]
 
 
-def _walk_to(session: GameSession, clock: FakeClock, target_x: float, target_z: float) -> None:
+def _walk_to(
+    session: GameSession, clock: FakeClock, target_x: float, target_z: float, reach: float = 1.5
+) -> None:
     for _ in range(180):
         _, world_snap = session.snapshots()
         px, pz = world_snap.player.pos.x, world_snap.player.pos.z
         dx, dz = target_x - px, target_z - pz
-        if math.hypot(dx, dz) <= 1.5:
+        if math.hypot(dx, dz) <= reach:
             return
         desired_yaw = math.degrees(math.atan2(dx, dz)) % 360.0
         dyaw = desired_yaw - world_snap.player.yaw_deg
@@ -29,6 +32,11 @@ def _interrogate(session: GameSession, clock: FakeClock, index: int, answers: li
     layout = session.snapshots()[1].layouts[index]
     _walk_to(session, clock, layout.clue_pos.x, layout.clue_pos.z)
     session.interact()
+    if layout.sector_id not in session.solved_scenes():
+        # Walk to the angle and look at the proof until the pieces fit.
+        session.dismiss_clue_card()
+        _walk_to(session, clock, layout.view_pos.x, layout.view_pos.z, reach=0.4)
+        solve_angle(session, clock, layout.sector_id)
     _walk_to(session, clock, layout.witness_pos.x, layout.witness_pos.z)
     session.interact()
     for answer in answers:
@@ -149,7 +157,7 @@ def test_e2e_the_chase_never_pushes_the_match_past_five_minutes() -> None:
     clock.advance(110.0)
     session.step()
     _interrogate(session, clock, 0, STUMBLE)
-    clock.advance(167.0)  # little time left
+    clock.advance(150.0)  # little time left
     session.step()
     _interrogate(session, clock, 1, [2, 2])
 

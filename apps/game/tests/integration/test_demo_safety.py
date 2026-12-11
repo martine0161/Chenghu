@@ -10,6 +10,7 @@ from modules.rendering.infrastructure.hud_panels import FLASH_TEXT
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 
 def _open_dialogue(session: GameSession, index: int = 0) -> None:
@@ -22,6 +23,7 @@ def _examine_clue(session: GameSession, index: int = 0) -> None:
     clue = session.snapshots()[1].layouts[index].clue_pos
     session._world.teleport_player(Vec3(clue.x, 1.7, clue.z))
     session.interact()
+    skip_angle_hunt(session)
 
 
 def test_talking_without_the_clue_never_punishes() -> None:

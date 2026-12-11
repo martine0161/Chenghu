@@ -31,6 +31,23 @@ class DialogueView:
 
 
 @dataclass(frozen=True)
+class ViewpointView:
+    """Where to stand (x, z) and what to look at, for one proof to make sense."""
+
+    sector_id: str
+    spot: tuple[float, float]
+    target: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class HuntView:
+    sector_id: str
+    match: float
+    hold: float
+    hint: bool
+
+
+@dataclass(frozen=True)
 class HudView:
     """Everything the overlay needs beyond the 3D scene."""
 
@@ -41,9 +58,11 @@ class HudView:
     ending_story: str = ""
     escaped: bool = False
     heard: tuple[str, ...] = ()
-    viewed: tuple[str, ...] = ()
-    # (sector, x, z) of the spot each witness looked from.
-    viewpoints: tuple[tuple[str, float, float], ...] = ()
+    solved: tuple[str, ...] = ()
+    viewpoints: tuple[ViewpointView, ...] = ()
+    hunt: HuntView | None = None
+    # (sector, how far the tiger has turned into the truth)
+    reveal: tuple[str, float] | None = None
     stamina: float = 1.0
     exhausted: bool = False
     pouncing: bool = False

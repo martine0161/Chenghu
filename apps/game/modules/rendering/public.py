@@ -6,16 +6,24 @@ from .infrastructure.moderngl_renderer import ModernGLStoryRenderer
 from .infrastructure.obj_loader import ObjMesh, load_obj, normalize_mesh
 from .infrastructure.opengl_renderer import OpenGLStoryRenderer
 from .infrastructure.screen import fit_viewport
-from .infrastructure.views import DialogueView, HudView, TownspersonView
+from .infrastructure.views import (
+    DialogueView,
+    HudView,
+    HuntView,
+    TownspersonView,
+    ViewpointView,
+)
 
 __all__ = [
     "DialogueView",
     "GlbMeshPart",
     "HudView",
+    "HuntView",
     "ModernGLStoryRenderer",
     "ObjMesh",
     "OpenGLStoryRenderer",
     "TownspersonView",
+    "ViewpointView",
     "door_swing",
     "escape_glide",
     "fit_viewport",

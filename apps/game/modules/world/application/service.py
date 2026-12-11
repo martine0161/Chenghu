@@ -45,8 +45,11 @@ class WorldService:
     def is_facing_friend(self, tolerance_deg: float = 55.0) -> bool:
         return self._state.is_facing_friend(tolerance_deg=tolerance_deg)
 
-    def look_from(self, spot: Vec3) -> None:
-        self._state.look_from(spot)
+    def look_from(self, layout: SectorLayout) -> None:
+        self._state.look_from(layout)
+
+    def angle_match(self, layout: SectorLayout) -> float:
+        return self._state.angle_match(layout)
 
     def toggle_fear_vision(self) -> bool:
         return self._state.toggle_fear_vision()

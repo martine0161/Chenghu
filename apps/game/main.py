@@ -18,8 +18,10 @@ from modules.audio.public import PygameAudioAdapter
 from modules.rendering.public import (
     DialogueView,
     HudView,
+    HuntView,
     ModernGLStoryRenderer,
     TownspersonView,
+    ViewpointView,
 )
 from modules.rumor.public import SectorId
 from session import GameSession
@@ -31,6 +33,7 @@ def _hud_view(session: GameSession) -> HudView:
     dialogue = session.active_dialogue
     flash = session.flash()
     card = session.clue_card()
+    hunt = session.angle_hunt()
     return HudView(
         dialogue=None
         if dialogue is None
@@ -51,10 +54,19 @@ def _hud_view(session: GameSession) -> HudView:
         ending_story=session.ending_narration(),
         escaped=session.escaped,
         heard=session.heard_witnesses(),
-        viewed=session.viewed_scenes(),
+        solved=session.solved_scenes(),
         viewpoints=tuple(
-            (layout.sector_id, layout.view_pos.x, layout.view_pos.z) for layout in world.layouts
+            ViewpointView(
+                layout.sector_id,
+                (layout.view_pos.x, layout.view_pos.z),
+                (layout.view_target.x, layout.view_target.y, layout.view_target.z),
+            )
+            for layout in world.layouts
         ),
+        hunt=None
+        if hunt is None
+        else HuntView(hunt.sector_id, hunt.match, hunt.hold, hunt.hint),
+        reveal=session.reveal(),
         stamina=world.player.stamina,
         exhausted=world.player.exhausted,
         pouncing=world.tiger.pounce_warning_sec > 0,
@@ -118,8 +130,7 @@ def render_frame(renderer: ModernGLStoryRenderer, session: GameSession, *, pause
         paused=paused,
         hud=_hud_view(session),
         active_dialogue_sector=active_dlg,
-        has_nearby_target=session.nearest_target() is not None
-        or session.viewpoint_here() is not None,
+        has_nearby_target=session.nearest_target() is not None,
         townsfolk=[
             TownspersonView(
                 x=p.pos.x,
