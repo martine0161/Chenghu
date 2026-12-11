@@ -100,6 +100,10 @@ class NullAudioAdapter(AudioPort):
         return False
 
 
+# These must not cut a witness in the middle of their story.
+WAITS_ITS_TURN = ("ending_", "thought_see_", "thought_broke_")
+
+
 class PygameAudioAdapter(AudioPort):
     """Plays .ogg voice cues from assets/audio with procedural SFX fallback."""
 
@@ -138,10 +142,10 @@ class PygameAudioAdapter(AudioPort):
         try:
             sound = self._cue_cache.get(cue_id) or self._load_cue(cue_id)
             if cue_id in self._voice_cues:
-                # One voice at a time. The ending waits for the last line to finish;
-                # any other line replaces the previous one.
+                # One voice at a time. The ending and the thoughts about the illusion
+                # wait for the last line to finish; any other line replaces it.
                 channel = pygame.mixer.Channel(VOICE_CHANNEL)
-                if cue_id.startswith("ending_") and channel.get_busy():
+                if cue_id.startswith(WAITS_ITS_TURN) and channel.get_busy():
                     channel.queue(sound)
                 else:
                     channel.play(sound)

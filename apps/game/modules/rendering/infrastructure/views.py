@@ -41,6 +41,9 @@ class HudView:
     ending_story: str = ""
     escaped: bool = False
     heard: tuple[str, ...] = ()
+    viewed: tuple[str, ...] = ()
+    # (sector, x, z) of the spot each witness looked from.
+    viewpoints: tuple[tuple[str, float, float], ...] = ()
     stamina: float = 1.0
     exhausted: bool = False
     pouncing: bool = False

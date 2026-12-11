@@ -21,15 +21,15 @@ The title screen (and the pause menu) states, in Spanish:
 | Heading | Content |
 |---------|---------|
 | La historia | A rumor says there is a tiger; nobody has seen it. The proverb, spelled out. |
-| Tu misión | Debunk 3 witnesses within 5 minutes: hear them, find the proof, then answer 2 questions. |
+| Tu misión | Debunk 3 witnesses within 5 minutes: hear them, look from where they stood, find the proof, then answer 2 questions. |
 | Ganas | Debunk all 3, or escape after debunking at least 1. |
 | Pierdes | Time runs out, or the rumor grows until it catches you. |
 
 During the match the HUD shows the clock, the number of witnesses debunked, a
 three-slot meter of convinced people (`PERSONAS CONVENCIDAS`) and the current step
-(`Paso 1 de 3` hear the witness, `Paso 2 de 3` find the proof, `Paso 3 de 3`
-debunk them) with a direction
-arrow and distance. A proof already in hand takes priority over the story order.
+(`Paso 1 de 4` hear the witness, `Paso 2 de 4` look from their footprints,
+`Paso 3 de 4` find the proof, `Paso 4 de 4` debunk them) with a direction arrow
+and distance. A proof already in hand takes priority over the story order.
 Examining a proof shows a drawing of it for 7 seconds, or until the player walks
 away. Other messages leave the screen after 8 seconds.
 
@@ -49,6 +49,26 @@ away. Other messages leave the screen after 8 seconds.
 
 The three witnesses stand at alternating sides of the street. The player meets
 each one first and finds their proof further on, across the street.
+
+## Look From Where They Looked
+
+After a witness tells their story, glowing footprints mark where they stood.
+Pressing `E` there turns the player to face what the witness faced: loose pieces
+floating over the street line up into a tiger (a face for the silk seller, a
+crouching animal for the boy, a raised paw for the magistrate). Stepping aside
+breaks the picture apart. Nobody lied: they looked from one angle.
+
+Technically this is forced perspective (anamorphosis). Each piece belongs to a
+flat picture and is pushed nearer or farther along the line from the viewer's eye,
+scaled by the same factor, so it only lines up from that eye
+(`rendering/infrastructure/illusion.py`).
+
+The step is guided by the arrow but never blocks the proof.
+
+## Inner Voice
+
+The player's own voice reads what would otherwise only be text: examined proofs
+and decoys, and what they think when the picture forms and when it breaks.
 
 ## Investigation
 

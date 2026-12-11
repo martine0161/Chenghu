@@ -72,6 +72,13 @@ class SectorLayout:
     clue_pos: Vec3
     decoy_pos: Vec3
     witness_pos: Vec3
+    # Where the witness stood when they "saw" the tiger. They were looking down the street.
+    view_pos: Vec3
+
+
+# Heading and tilt of someone standing on a viewpoint, looking at the illusion.
+VIEW_YAW_DEG = 180.0
+VIEW_PITCH_DEG = 7.0
 
 
 def default_sector_layouts() -> list[SectorLayout]:
@@ -87,6 +94,7 @@ def default_sector_layouts() -> list[SectorLayout]:
             clue_pos=Vec3(-4.0, 0.0, 3.0),
             decoy_pos=Vec3(3.2, 0.0, 3.0),
             witness_pos=Vec3(4.6, 0.0, 8.0),
+            view_pos=Vec3(1.6, 0.0, 10.0),
         ),
         SectorLayout(
             sector_id="gossip",
@@ -94,6 +102,7 @@ def default_sector_layouts() -> list[SectorLayout]:
             clue_pos=Vec3(4.0, 0.0, -10.0),
             decoy_pos=Vec3(-2.5, 0.0, -9.0),
             witness_pos=Vec3(-4.8, 0.0, -4.0),
+            view_pos=Vec3(-1.6, 0.0, -2.0),
         ),
         SectorLayout(
             sector_id="condemnation",
@@ -101,6 +110,7 @@ def default_sector_layouts() -> list[SectorLayout]:
             clue_pos=Vec3(-4.0, 0.0, -22.0),
             decoy_pos=Vec3(2.5, 0.0, -21.5),
             witness_pos=Vec3(4.1, 0.0, -17.0),
+            view_pos=Vec3(1.2, 0.0, -14.5),
         ),
     ]
 
@@ -187,6 +197,12 @@ class WorldState:
         desired_yaw = math.degrees(math.atan2(dx, dz)) % 360.0
         rel = abs((desired_yaw - self.player.yaw_deg + 180.0) % 360.0 - 180.0)
         return rel <= tolerance_deg
+
+    def look_from(self, spot: Vec3) -> None:
+        """Stand on a viewpoint and face what the witness was looking at."""
+        self.player.pos = Vec3(spot.x, 1.7, spot.z)
+        self.player.yaw_deg = VIEW_YAW_DEG
+        self.player.pitch_deg = VIEW_PITCH_DEG
 
     def toggle_fear_vision(self) -> bool:
         self.player.fear_vision = not self.player.fear_vision

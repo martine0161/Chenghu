@@ -67,7 +67,12 @@ def test_synthesized_sounds_play_at_their_own_speed(monkeypatch: pytest.MonkeyPa
         pygame.mixer.quit()
 
 
-def test_the_ending_voice_waits_for_the_last_line(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "later_cue", ["ending_victory_full", "thought_see_prejudice", "thought_broke_prejudice"]
+)
+def test_the_ending_and_the_illusion_thoughts_wait_for_the_last_line(
+    monkeypatch: pytest.MonkeyPatch, later_cue: str
+) -> None:
     monkeypatch.setitem(os.environ, "SDL_AUDIODRIVER", "dummy")
     pygame.mixer.quit()
     audio = PygameAudioAdapter()
@@ -76,7 +81,7 @@ def test_the_ending_voice_waits_for_the_last_line(monkeypatch: pytest.MonkeyPatc
         channel = pygame.mixer.Channel(2)
         line = channel.get_sound()
 
-        audio.play_cue("ending_victory_full")
+        audio.play_cue(later_cue)
 
         assert channel.get_sound() is not None
         assert channel.get_sound().get_length() == line.get_length()
