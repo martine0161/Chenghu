@@ -22,6 +22,7 @@ FLASH_TEXT = {
     "warning": "¡Cuidado! La gente empieza a murmurar",
     "error": "Ahora DOS personas aseguran que hay un tigre",
     "tiger": "TRES personas lo aseguran: ¡EL TIGRE ES REAL!",
+    "screamer": "¡EL TIGRE TE ALCANZÓ!",
 }
 
 PROVERB = "Si una persona dice que hay un tigre, no le crees. Si lo dicen tres, sí."
@@ -238,7 +239,7 @@ def draw_flash(
 ) -> None:
     """A short full-screen reaction. It says who believes, never what comes next."""
     calm = kind in ("calm", "won")
-    color = {"won": (40, 190, 130), "calm": (40, 190, 130), "warning": (200, 120, 10), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
+    color = {"won": (40, 190, 130), "calm": (40, 190, 130), "warning": (200, 120, 10), "error": (190, 20, 20), "tiger": (210, 10, 10), "screamer": (235, 18, 18)}[kind]
     veil = pygame.Surface(target.get_size(), pygame.SRCALPHA)
     veil.fill((*color, int((60 if calm else 130) * strength)))
     target.blit(veil, (0, 0))

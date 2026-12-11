@@ -125,6 +125,7 @@ class PygameAudioAdapter(AudioPort):
         self._dir = audio_dir or (Path(__file__).resolve().parents[3] / "assets" / "audio")
         self._enabled = False
         self._ambience: pygame.mixer.Sound | None = None
+        self._rain: pygame.mixer.Sound | None = None
         self._heartbeats: dict[int, pygame.mixer.Sound] = {}
         self._cue_cache: dict[str, pygame.mixer.Sound] = {}
         self._voice_cues: set[str] = set()
@@ -160,8 +161,8 @@ class PygameAudioAdapter(AudioPort):
                 pygame.mixer.Channel(AMBIENCE_CHANNEL).fadeout(120)
                 pygame.mixer.Channel(HEARTBEAT_CHANNEL).fadeout(120)
                 pygame.mixer.Channel(RAIN_CHANNEL).fadeout(120)
-                sound.set_volume(0.95)
-                sound.play()
+                # On the voice channel, so the ending narration queues behind it.
+                pygame.mixer.Channel(VOICE_CHANNEL).play(sound)
                 return
             if cue_id in self._voice_cues:
                 # One voice at a time. The ending and the follow-up thoughts wait
@@ -185,11 +186,11 @@ class PygameAudioAdapter(AudioPort):
             sound = pygame.mixer.Sound(str(audio_path))
             sound.set_volume(0.85)
             self._voice_cues.add(cue_id)
+        elif cue_id == "screamer":
+            sound = self._pcm_to_sound(synthesize_screamer())
+            sound.set_volume(0.95)
         else:
-            if cue_id == "screamer":
-                sound = self._pcm_to_sound(synthesize_screamer())
-            else:
-                sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
+            sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
             sound.set_volume(0.45)
         self._cue_cache[cue_id] = sound
         return sound
@@ -204,7 +205,7 @@ class PygameAudioAdapter(AudioPort):
         channel = pygame.mixer.Channel(AMBIENCE_CHANNEL)
         channel.set_volume(0.50)
         channel.play(self._ambience, loops=-1, fade_ms=1500)
-        if getattr(self, "_rain", None) is not None:
+        if self._rain is not None:
             rain_ch = pygame.mixer.Channel(RAIN_CHANNEL)
             rain_ch.set_volume(0.22)
             rain_ch.play(self._rain, loops=-1, fade_ms=1800)

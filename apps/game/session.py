@@ -219,8 +219,12 @@ class GameSession:
 
     def _on_match_ended(self, event: MatchEnded) -> None:
         self._audio.set_tension(1)
-        self._audio.play_cue(f"ending_{self._ending_story()}")
         result = self._rumor.snapshot()
+        if result.outcome == GameOutcome.DEFEAT_CAUGHT and not self._escaped:
+            # The scream goes first: the narrator waits for it to end.
+            self._audio.play_cue("screamer")
+            self._flash = ("screamer", self._clock.now())
+        self._audio.play_cue(f"ending_{self._ending_story()}")
         won = result.outcome in (GameOutcome.VICTORY_FULL, GameOutcome.VICTORY_BITTER)
         if won and result.debunked_count == result.total_sectors:
             # The last witness: this must not look like one more rumor calmed.
