@@ -9,6 +9,7 @@ from modules.rendering.infrastructure.objective import next_objective
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 
 def _go(session: GameSession, spot: Vec3) -> None:
@@ -19,6 +20,7 @@ def _right_answer_places(seed: int) -> list[int]:
     """Play a perfect match and note which key was right each time."""
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True, rng=random.Random(seed))
+    skip_angle_hunt(session)
     places = []
     for layout in session.snapshots()[1].layouts:
         for spot in (layout.clue_pos, layout.witness_pos):
@@ -68,10 +70,10 @@ def test_the_arrow_leads_through_the_four_steps() -> None:
     pending = dict.fromkeys(order, "pending")
 
     assert next_objective(order, pending) == ("prejudice", "listen")
-    assert next_objective(order, pending, heard=("prejudice",)) == ("prejudice", "look")
-    assert next_objective(order, pending, ("prejudice",), ("prejudice",)) == ("prejudice", "clue")
+    assert next_objective(order, pending, heard=("prejudice",)) == ("prejudice", "clue")
     found = {**pending, "prejudice": "clue_found"}
-    assert next_objective(order, found, heard=("prejudice",)) == ("prejudice", "witness")
+    assert next_objective(order, found, ("prejudice",)) == ("prejudice", "angle")
+    assert next_objective(order, found, ("prejudice",), ("prejudice",)) == ("prejudice", "witness")
 
 
 def test_walking_up_to_a_witness_counts_as_having_heard_them() -> None:

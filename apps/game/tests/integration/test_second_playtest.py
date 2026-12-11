@@ -8,6 +8,7 @@ from modules.rumor.public import ENDING_NARRATIONS, GameOutcome
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 AUDIO_DIR = Path(__file__).resolve().parents[2] / "assets" / "audio"
 
@@ -23,6 +24,7 @@ def _go(session: GameSession, spot: Vec3) -> None:
 
 def _open_interrogation(session: GameSession, index: int) -> None:
     layout = session.snapshots()[1].layouts[index]
+    skip_angle_hunt(session)
     for spot in (layout.clue_pos, layout.witness_pos):
         _go(session, spot)
         session.dismiss_clue_card()

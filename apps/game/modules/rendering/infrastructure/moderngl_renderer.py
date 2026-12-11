@@ -31,13 +31,14 @@ from .glb_loader import load_glb_parts
 from .hud_panels import (
     PROVERB,
     Fonts,
+    draw_angle_meter,
     draw_chase,
     draw_flash,
     draw_interrogation,
     draw_rules_card,
     ending_copy,
 )
-from .illusion import Piece, build_pieces, scatter, viewing_basis
+from .illusion import Piece, blend, build_pieces, scatter, viewing_basis
 from .objective import next_objective
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .screen import fit_viewport
@@ -50,7 +51,7 @@ from .shaders import (
 )
 from .sky import SKY_FRAG, SKY_VERT
 from .text import fit_text, wrap_text
-from .views import HudView, TownspersonView
+from .views import HudView, TownspersonView, ViewpointView
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
 GLB_DIR = ASSETS_DIR / "models" / "glb"
@@ -695,61 +696,85 @@ class ModernGLStoryRenderer:
         self,
         sector_states: dict[str, str],
         player_pos: tuple[float, float, float],
-        proj: glm.mat4,
-        view: glm.mat4,
         ticks_s: float,
-        screen_markers: list[tuple[float, float, str, tuple[int, int, int]]],
     ) -> None:
-        """Footprints for each open story, and the "tiger" of the nearest one."""
-        open_stories = [
-            (sector_id, x, z)
-            for sector_id, x, z in self._hud.viewpoints
-            if sector_id in self._hud.heard
-            and sector_states.get(sector_id, "pending") in ("pending", "clue_found")
+        """The pieces over the examined proof nearest to the player."""
+        open_proofs = [
+            v for v in self._hud.viewpoints if sector_states.get(v.sector_id) == "clue_found"
         ]
-        if not open_stories:
+        if not open_proofs:
             return
+        reveal, hunt = self._hud.reveal, self._hud.hunt
+        wanted = reveal[0] if reveal else hunt.sector_id if hunt else None
         # One picture at a time: two would overlap down the street, and cost frames.
-        nearest = min(
-            open_stories, key=lambda s: math.hypot(s[1] - player_pos[0], s[2] - player_pos[2])
-        )[0]
-        for sector_id, x, z in open_stories:
-            seen = sector_id in self._hud.viewed
-            self._draw_footprints(x, z, 0.25 if seen else 1.2 + 0.5 * math.sin(ticks_s * 4.0))
-            if sector_id == nearest and not self._shadow_pass:
-                if sector_id not in self._illusions:
-                    self._illusions[sector_id] = build_pieces(sector_id, (x, z))
-                apart = scatter((player_pos[0], player_pos[2]), (x, z))
-                for piece in self._illusions[sector_id]:
-                    self._draw_piece(piece, apart, ticks_s)
-            if not seen and math.hypot(x - player_pos[0], z - player_pos[2]) > 1.8:
-                point = self._project_to_screen(proj, view, (x, 0.7, z))
-                if point is not None:
-                    screen_markers.append((point[0], point[1], "PÁRATE AQUÍ", (90, 245, 235)))
+        proof = next(
+            (v for v in open_proofs if v.sector_id == wanted),
+            min(
+                open_proofs,
+                key=lambda v: math.hypot(v.spot[0] - player_pos[0], v.spot[1] - player_pos[2]),
+            ),
+        )
+        morph = 0.0
+        if reveal and reveal[0] == proof.sector_id:
+            apart, morph = 0.0, reveal[1]
+        elif proof.sector_id in self._hud.solved:
+            apart, morph = scatter((player_pos[0], player_pos[2]), proof.spot), 1.0
+        else:
+            match = hunt.match if hunt and hunt.sector_id == proof.sector_id else 0.0
+            # Never quite whole until it locks.
+            apart = 0.0 if match >= 1.0 else max(0.12, 1.0 - match)
+        if hunt and hunt.hint and hunt.sector_id == proof.sector_id:
+            self._draw_footprints(proof, 1.2 + 0.5 * math.sin(ticks_s * 4.0))
+        if self._shadow_pass:
+            return
+        if proof.sector_id not in self._illusions:
+            self._illusions[proof.sector_id] = build_pieces(proof.sector_id, proof.spot, proof.target)
+        basis = tuple(glm.vec3(*axis) for axis in viewing_basis(proof.spot, proof.target))
+        for piece in self._illusions[proof.sector_id]:
+            self._draw_piece(piece, basis, apart, morph, ticks_s, player_pos)
 
-    def _draw_footprints(self, x: float, z: float, glow: float) -> None:
-        colour = (0.25, 0.95, 0.90, 1.0)
+    def _draw_footprints(self, proof: ViewpointView, glow: float) -> None:
+        """Where to stand, pointing at what to look at."""
+        x, z = proof.spot
+        heading = math.atan2(proof.target[0] - x, proof.target[2] - z)
+        base = glm.rotate(
+            glm.translate(glm.mat4(1.0), glm.vec3(x, 0.03, z)), heading, glm.vec3(0, 1, 0)
+        )
         for side in (-0.22, 0.22):
-            self._draw_box(x + side, 0.03, z + 0.05, 0.22, 0.02, 0.40, colour, emissive=glow)
-            for toe in (-0.07, 0.07):
-                self._draw_box(x + side + toe, 0.03, z - 0.24, 0.08, 0.02, 0.09, colour, emissive=glow)
+            for dx, dz, sx, sz in ((0.0, -0.05, 0.22, 0.40), (-0.07, 0.24, 0.08, 0.09), (0.07, 0.24, 0.08, 0.09)):
+                m = glm.translate(base, glm.vec3(side + dx, 0.0, dz))
+                m = glm.scale(m, glm.vec3(sx, 0.02, sz))
+                self._draw_box_matrix(m, (0.25, 0.95, 0.90, 1.0), emissive=glow)
 
-    def _draw_piece(self, piece: Piece, apart: float, ticks_s: float) -> None:
-        """Flat and bright from the right spot; tumbling and dim from anywhere else."""
-        right, up, forward = (glm.vec3(*axis) for axis in viewing_basis())
-        size = piece.size * (1.04 - 0.22 * apart)
+    def _draw_piece(
+        self,
+        piece: Piece,
+        basis: tuple[glm.vec3, glm.vec3, glm.vec3],
+        apart: float,
+        morph: float,
+        ticks_s: float,
+        eye: tuple[float, float, float],
+    ) -> None:
+        """Flat and bright from the right angle; tumbling and dim from anywhere else."""
+        look = blend(piece, morph)
+        # A piece next to the camera would fill the screen: it shrinks out of the way.
+        room = max(0.0, min(1.0, (math.dist(eye, look.position) - 1.2) / 1.8))
+        if look.size * room <= 0.01:
+            return
+        right, up, forward = basis
+        size = look.size * room * (1.04 - 0.22 * apart)
         m = glm.mat4(
             glm.vec4(right, 0.0),
             glm.vec4(up, 0.0),
             glm.vec4(-forward, 0.0),
-            glm.vec4(glm.vec3(*piece.position), 1.0),
+            glm.vec4(glm.vec3(*look.position), 1.0),
         )
-        for angle, axis in zip(piece.tumble, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), strict=True):
-            wobble = angle * (1.3 + 0.25 * math.sin(ticks_s * 1.3 + angle * 7.0))
-            m = glm.rotate(m, wobble * apart, glm.vec3(*axis))
+        if apart > 0.0:
+            for angle, axis in zip(piece.tumble, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), strict=True):
+                wobble = angle * (1.3 + 0.25 * math.sin(ticks_s * 1.3 + angle * 7.0))
+                m = glm.rotate(m, wobble * apart, glm.vec3(*axis))
         m = glm.scale(m, glm.vec3(size, size, 0.03))
-        glow = piece.glow * (1.0 - 0.55 * apart)
-        self._draw_box_matrix(m, (*piece.colour, 1.0), emissive=glow)
+        self._draw_box_matrix(m, (*look.colour, 1.0), emissive=look.glow * (1.0 - 0.55 * apart))
 
     def _draw_exit_gate(self, gate_pos: tuple[float, float, float], swing: float) -> None:
         """Green frame that marks the exit, and the two wooden doors behind it."""
@@ -997,10 +1022,10 @@ class ModernGLStoryRenderer:
 
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
             objective = next_objective(
-                [layout[0] for layout in layouts], sector_states, self._hud.heard, self._hud.viewed
+                [layout[0] for layout in layouts], sector_states, self._hud.heard, self._hud.solved
             )
             if outcome == "in_progress":
-                self._draw_illusions(sector_states, player_pos, proj, view, ticks_s, screen_markers)
+                self._draw_illusions(sector_states, player_pos, ticks_s)
             active_sector_id = objective[0] if objective else None
             if outcome == "awakening":
                 pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
@@ -1607,6 +1632,8 @@ class ModernGLStoryRenderer:
                 self._draw_dialogue_card("friend", prompt_lines, (70, 215, 235))
             elif any(prompt_lines):
                 self._draw_bottom_banner([line for line in prompt_lines if line])
+            if panel.hunt is not None and not self._paused and panel.clue_card is None:
+                draw_angle_meter(self._hud_surface, self._font_sm, panel.hunt.match, panel.hunt.hold)
             if panel.clue_card is not None and not self._paused:
                 draw_clue_card(
                     self._hud_surface, self._font_md, self._font_sm, panel.clue_card, panel.clue_card_text
@@ -1763,7 +1790,7 @@ class ModernGLStoryRenderer:
             target_label, target_pos = "PORTÓN VERDE", gate_pos
         elif outcome == "in_progress":
             objective = next_objective(
-                [layout[0] for layout in layouts], sector_states, self._hud.heard, self._hud.viewed
+                [layout[0] for layout in layouts], sector_states, self._hud.heard, self._hud.solved
             )
             for sid, _, clue, _, witness in layouts:
                 if objective is None or sid != objective[0]:
@@ -1771,13 +1798,21 @@ class ModernGLStoryRenderer:
                 es_name = SECTOR_LABELS_ES.get(sid, sid.upper())
                 if objective[1] == "listen":
                     target_label, target_pos = f"Paso 1 de 4: escucha al testigo de {es_name}", witness
-                elif objective[1] == "look":
-                    spot = next(
-                        ((x, 0.0, z) for key, x, z in self._hud.viewpoints if key == sid), witness
-                    )
-                    target_label, target_pos = "Paso 2 de 4: mira desde sus huellas", spot
                 elif objective[1] == "clue":
-                    target_label, target_pos = f"Paso 3 de 4: busca la prueba en {es_name}", clue
+                    target_label, target_pos = f"Paso 2 de 4: busca la prueba en {es_name}", clue
+                elif objective[1] == "angle":
+                    # Points at the proof; only the hint gives the spot away.
+                    spot = clue
+                    if self._hud.hunt and self._hud.hunt.hint:
+                        spot = next(
+                            (
+                                (v.spot[0], 0.0, v.spot[1])
+                                for v in self._hud.viewpoints
+                                if v.sector_id == sid
+                            ),
+                            clue,
+                        )
+                    target_label, target_pos = "Paso 3 de 4: encuentra el ángulo", spot
                 else:
                     target_label, target_pos = f"Paso 4 de 4: desmiente al testigo de {es_name}", witness
         if target_label is None or target_pos is None:

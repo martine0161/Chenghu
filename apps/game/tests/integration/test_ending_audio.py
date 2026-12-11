@@ -9,6 +9,7 @@ from modules.rumor.public import GameOutcome
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 HEARTBEAT_CHANNEL = 1
 
@@ -19,6 +20,7 @@ def _answer(
     layout = session.snapshots()[1].layouts[index]
     session._world.teleport_player(Vec3(layout.clue_pos.x, 1.7, layout.clue_pos.z))
     session.interact()
+    skip_angle_hunt(session)
     session._world.teleport_player(Vec3(layout.witness_pos.x, 1.7, layout.witness_pos.z + 1.0))
     session.interact()
     for key in ([2, 2] if with_a_mistake else []) + [1, 1]:
@@ -68,9 +70,9 @@ def test_synthesized_sounds_play_at_their_own_speed(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize(
-    "later_cue", ["ending_victory_full", "thought_see_prejudice", "thought_broke_prejudice"]
+    "later_cue", ["ending_victory_full", "thought_angle_prejudice", "thought_truth_prejudice"]
 )
-def test_the_ending_and_the_illusion_thoughts_wait_for_the_last_line(
+def test_the_ending_and_the_follow_up_thoughts_wait_for_the_last_line(
     monkeypatch: pytest.MonkeyPatch, later_cue: str
 ) -> None:
     monkeypatch.setitem(os.environ, "SDL_AUDIODRIVER", "dummy")

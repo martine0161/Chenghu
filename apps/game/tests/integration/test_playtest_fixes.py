@@ -9,6 +9,7 @@ from modules.rumor.public import GameOutcome
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 AUDIO_DIR = Path(__file__).resolve().parents[2] / "assets" / "audio"
 
@@ -17,6 +18,7 @@ def _talk_to_first_witness() -> tuple[GameSession, FakeClock]:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
     layout = session.snapshots()[1].layouts[0]
+    skip_angle_hunt(session)
     for spot in (layout.clue_pos, layout.witness_pos):
         session._world.teleport_player(Vec3(spot.x, 1.7, spot.z))
         session.interact()
