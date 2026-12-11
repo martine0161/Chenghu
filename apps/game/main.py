@@ -60,6 +60,7 @@ def _hud_view(session: GameSession) -> HudView:
                 layout.sector_id,
                 (layout.view_pos.x, layout.view_pos.z),
                 (layout.view_target.x, layout.view_target.y, layout.view_target.z),
+                (layout.clue_pos.x, layout.clue_pos.z),
             )
             for layout in world.layouts
         ),

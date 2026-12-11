@@ -55,26 +55,27 @@ each one first and finds their proof further on, across the street.
 
 ## Find The Angle
 
-Examining a proof is not enough: it only makes sense from one angle. Loose pieces
-float over it and a meter (`ENCAJE`) shows how close the player is, with a beep
-that rises as they approach. Holding the right spot and heading for 0.8 s locks
-the pieces into the tiger the witness saw, and then the same pieces rearrange into
-what was really there:
+Examining a proof is not enough: it only makes sense from one angle. Loose shards
+float around the real object and a meter (`ENCAJE`) shows how close the player is,
+with a beep that rises as they approach. Holding the right spot and heading for
+0.8 s locks the shards, and the object completes the tiger the witness saw: each
+witness saw something real, and fear added the rest. Then the added part goes away
+or turns into the truth:
 
-| Scene | The tiger | The truth |
-|-------|-----------|-----------|
-| Silk stall | A face peeking over the cloth | Dyed silk hanging from a rod |
-| Jar alley | A tiger walking over the prints | A dog with its bone |
-| Plaza | A tiger scratching the wall | A pine branch before a flame |
+| Scene | The real object is | The tiger | The truth |
+|-------|--------------------|-----------|-----------|
+| Silk stall | The hanging cloth: its chest | A tiger sitting behind its own stripes | The added shards fall; only dyed silk is left |
+| Jar alley | The four prints: its paws | A tiger standing with one paw on each print | A little dog on the same prints |
+| Plaza | The claw shadow on the wall: its raised paw | A shadow tiger reared up, scratching | Rays of light join each claw to a twig of the pine branch |
 
 The witness cannot be questioned until the player has seen this. Nobody is left
 stuck: after 20 seconds footprints on the ground show where to stand. There is no
 penalty for searching, and the player cannot move during the 6.5 s reveal.
 
-Technically this is forced perspective (anamorphosis). Each piece belongs to a
-flat picture and is pushed nearer or farther along the line from the viewer's eye,
-scaled by the same factor, so it only lines up from that eye
-(`rendering/infrastructure/illusion.py`).
+Technically this is forced perspective (anamorphosis). The picture is measured on
+the real object as seen from the right spot (`illusion_art.py`), cut into
+triangles, and each one is pushed along the line from the viewer's eye and scaled
+by the same factor, so they only line up from that eye (`illusion.py`).
 
 ## Inner Voice
 

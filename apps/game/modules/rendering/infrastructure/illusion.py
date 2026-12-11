@@ -1,176 +1,47 @@
-"""Scattered pieces that make a picture from exactly one angle.
+"""Scattered shards that make a picture from exactly one angle.
 
-Each piece belongs to a flat picture standing over a proof. It is pushed nearer
-or farther along the line from the viewer's eye, and scaled by the same factor:
-from that eye nothing changes, from anywhere else it falls apart. Every piece
-also has a second place, so the tiger the witness saw can turn into what was
-really there.
+Each shard belongs to a flat picture drawn around a real object. It is pushed
+towards the viewer along the line from their eye, and scaled by the same factor:
+from that eye nothing changes, from anywhere else it falls apart.
 """
 
 from __future__ import annotations
 
 import math
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from .illusion_art import BACKDROP, PAINT, PICTURES, Point, Shape
+
 EYE_HEIGHT = 1.7
-# Height in metres of each picture.
-HEIGHTS = {"prejudice": 1.9, "gossip": 1.7, "condemnation": 3.0}
-# In front of the lamp-lit wall the pieces need less light of their own.
-BRIGHTNESS = {"prejudice": 1.0, "gossip": 0.8, "condemnation": 0.25}
-# How much nearer or farther than the picture a piece can float.
-DEPTH_RANGE = (0.68, 1.32)
-# Pieces never sink below this.
-FLOOR = 0.05
-
-# O orange, K dark stripe, W white, Y glowing eye, N nose, C claw,
-# T tan fur, B bark, G pine needles, S stone, F flame
-COLOURS: dict[str, tuple[float, float, float]] = {
-    "O": (0.92, 0.27, 0.01),
-    "K": (0.03, 0.01, 0.01),
-    "W": (0.92, 0.86, 0.72),
-    "Y": (1.00, 0.85, 0.05),
-    "N": (0.30, 0.04, 0.05),
-    "C": (0.95, 0.94, 0.86),
-    "T": (0.40, 0.18, 0.05),
-    "B": (0.09, 0.04, 0.02),
-    "G": (0.05, 0.33, 0.10),
-    "S": (0.38, 0.40, 0.44),
-    "F": (1.00, 0.55, 0.08),
-}
-# How brightly each colour shines. Too much and the bloom washes the stripes out.
-GLOW: dict[str, float] = {
-    "O": 0.38, "K": 0.0, "W": 0.35, "Y": 1.5, "N": 0.15, "C": 0.75,
-    "T": 0.12, "B": 0.0, "G": 0.45, "S": 0.20, "F": 1.5,
-}
-
-# What the witness saw.
-TIGERS: dict[str, tuple[str, ...]] = {
-    # A face peeking from behind the striped cloth.
-    "prejudice": (
-        ".OO.........OO.",
-        "OKKO.......OKKO",
-        "OKKOOOKKKOOOKKO",
-        ".OOOKOOKOOKOOO.",
-        ".OOOOKOKOKOOOO.",
-        "KKOWWOOKOOWWOKK",
-        "OOWKYYOOOYYKWOO",
-        "KKOKYKOOOKYKOKK",
-        "OOOOOOWWWOOOOOO",
-        ".KKOWWNNNWWOKK.",
-        ".OOWWWWKWWWWOO.",
-        "..OWWKKWKKWWO..",
-        "...OWWWWWWWO...",
-        ".....OOOOO.....",
-    ),
-    # A tiger walking over the prints.
-    "gossip": (
-        "..OO..OO...............",
-        ".OKKOOKKO............KK",
-        ".OOKOKOOO...........OOO",
-        "OOYKOOYKOOKOOKOOK...KK.",
-        "KOOOOOOOKOKOOKOOKOO.OO.",
-        "WWNNWWOOKOKOOKOOKOOKKO.",
-        ".WWWWOOOKOKOOKOOKOKOO..",
-        "..WWOOOOKOWWWWWOKOKOO..",
-        "...OKOWOOWWWWWWOOOKOO..",
-        "...OOO.KKK.....OOO.KKK.",
-        "..WWW..WWW....WWW..WWW.",
-    ),
-    # A tiger reared up, scratching the wall.
-    "condemnation": (
-        "K.K.K............",
-        "K.K.K............",
-        "K.K.K..OO..OO....",
-        "C.C.C..OOOOOO....",
-        "OOOOO.OKOOOKOO...",
-        ".OOOO.OOYOOYOO...",
-        "..OKOOWWOOKKOO...",
-        "...OOOWNWOOOO....",
-        "....OOWWOOOO.....",
-        "....KKOOOKKKO....",
-        "....OOOOOOOOOO...",
-        "....OKKKOOKKOO..K",
-        ".....OOOOOOOOO.OO",
-        ".....KKOOOKKOOOO.",
-        "....OOO...OOOKO..",
-        "...WWW.....WWW...",
-    ),
-}
-
-# What was really there. Same size as its tiger.
-TRUTHS: dict[str, tuple[str, ...]] = {
-    # Freshly dyed silk hanging from a rod.
-    "prejudice": (
-        "......SSS......",
-        "..BBBBBSBBBBB..",
-        "....OOOOOOO....",
-        "....OOOOOOO....",
-        "....KKKKKKK....",
-        "....OOOOOOO....",
-        "....OOOOOOO....",
-        "....KKKKKKK....",
-        "....OOOOOOO....",
-        "....OOOOOOO....",
-        "....KKKKKKK....",
-        "....OOOOOOO....",
-        "....OOOOOOO....",
-        "....O.OO.O.....",
-    ),
-    # A small dog with its bone.
-    "gossip": (
-        ".......................",
-        "....................TT.",
-        "...BBTTT............TT.",
-        "..BBTTTTT..........TT..",
-        "..BBTKTTT.........TT...",
-        "KKTTTTTTTTTTTTTTTTT....",
-        "TTTTTTTTTTTTTTTTTTT....",
-        "......TTTTTTTTTTTTT....",
-        "W.W...TT..TT...TT..TT..",
-        "WWWW..TT..TT...TT..TT..",
-        "W.W..WWW.WWW..WWW.WWW..",
-    ),
-    # A twisted pine branch in front of a flame.
-    "condemnation": (
-        "..GG.............",
-        ".GGGG..GG........",
-        "..GGB.GGGG.......",
-        "....BB.GB........",
-        ".GG..BB.B...GG...",
-        "GGGBBBBBBB.GGGG..",
-        ".GG....BBB..BG...",
-        "........BBBBB....",
-        ".GGGBBBBBB.......",
-        "..GG....BB.......",
-        "........BB.......",
-        ".........BB..F...",
-        ".........BB.FFF..",
-        ".........BB.FYF..",
-        "........BBBBSSS..",
-        ".......BBBB.SSS..",
-    ),
-}
-
-
-@dataclass(frozen=True)
-class Look:
-    """How a piece looks in one of the two pictures. Size 0 means it is not in it."""
-
-    position: tuple[float, float, float]
-    size: float
-    colour: tuple[float, float, float]
-    glow: float
-
-
-@dataclass(frozen=True)
-class Piece:
-    tiger: Look
-    truth: Look
-    tumble: tuple[float, float, float]
-
+# How far along the way from the eye to the picture each layer floats. Higher
+# layers are always nearer, so they stay on top.
+LAYER_DEPTH = ((0.84, 0.97), (0.77, 0.81), (0.71, 0.74))
+# Shards never sink below this.
+FLOOR = 0.02
+# Longest side of a shard, as a share of the distance to the picture.
+SHARD_SIDE = 0.075
 
 Vector = tuple[float, float, float]
+Triangle = tuple[Point, Point, Point]
+
+
+@dataclass(frozen=True)
+class Shard:
+    """A triangle: its centre in the world and its corners around that centre."""
+
+    centre: Vector
+    corners: tuple[Vector, Vector, Vector]
+    colour: Vector
+    glow: float
+    tumble: Vector
+
+
+@dataclass(frozen=True)
+class Illusion:
+    tiger: tuple[Shard, ...]
+    truth: tuple[Shard, ...]
 
 
 def viewing_basis(spot: tuple[float, float], target: Vector) -> tuple[Vector, Vector, Vector]:
@@ -188,78 +59,118 @@ def viewing_basis(spot: tuple[float, float], target: Vector) -> tuple[Vector, Ve
     return right, up, forward
 
 
-def cells(picture: tuple[str, ...], height: float) -> list[tuple[float, float, str]]:
-    """(across, up, colour key) of every painted cell, from the picture's centre."""
-    rows, columns = len(picture), len(picture[0])
-    cell = height / rows
-    painted = [
-        ((column - (columns - 1) / 2) * cell, ((rows - 1) / 2 - row) * cell, key)
-        for row, line in enumerate(picture)
-        for column, key in enumerate(line)
-        if key != "."
-    ]
-    # Left to right, so each piece travels a short way when the picture changes.
-    return sorted(painted, key=lambda item: (item[0], item[1]))
+def projector(spot: tuple[float, float], target: Vector) -> Callable[[Vector], Point]:
+    """Where a point of the world is seen on the picture plane through `target`."""
+    right, up, forward = viewing_basis(spot, target)
+    eye = (spot[0], EYE_HEIGHT, spot[1])
+    reach = math.dist(eye, target)
+
+    def project(point: Vector) -> Point:
+        ray = [p - e for p, e in zip(point, eye, strict=True)]
+        scale = reach / sum(a * b for a, b in zip(ray, forward, strict=True))
+        return tuple(
+            scale * sum(a * b for a, b in zip(ray, axis, strict=True)) for axis in (right, up)
+        )
+
+    return project
 
 
-def build_pieces(sector_id: str, spot: tuple[float, float], target: Vector) -> list[Piece]:
-    """The pieces of one illusion, as seen from `spot` looking at `target`."""
-    height = HEIGHTS[sector_id]
-    tiger = cells(TIGERS[sector_id], height)
-    truth = cells(TRUTHS[sector_id], height)
-    cell = height / len(TIGERS[sector_id])
+def split(triangle: Triangle, side: float) -> list[Triangle]:
+    """Cut a triangle across its longest edge until every edge is short enough."""
+    length, i = max((math.dist(triangle[i], triangle[(i + 1) % 3]), i) for i in range(3))
+    if length <= side:
+        return [triangle]
+    a, b, c = triangle[i], triangle[(i + 1) % 3], triangle[(i + 2) % 3]
+    middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    return split((a, middle, c), side) + split((middle, b, c), side)
+
+
+def build_illusion(
+    sector_id: str, spot: tuple[float, float], target: Vector, clue: tuple[float, float]
+) -> Illusion:
+    """Both pictures of one scene, as seen from `spot` looking at `target`."""
+    project = projector(spot, target)
     right, up, _ = viewing_basis(spot, target)
     eye = (spot[0], EYE_HEIGHT, spot[1])
-    count = max(len(tiger), len(truth))
-    # Same pieces every match, so the pictures can be checked.
+    side = SHARD_SIDE * math.dist(eye, target)
+    # Same shards every match, so the pictures can be checked.
     dice = random.Random(sector_id)
 
-    def flat(across: float, rise: float) -> Vector:
-        return tuple(t + r * across + u * rise for t, r, u in zip(target, right, up, strict=True))
+    def on_plane(point: Point) -> Vector:
+        return tuple(
+            t + r * point[0] + u * point[1] for t, r, u in zip(target, right, up, strict=True)
+        )
 
-    pieces = []
-    for index in range(count):
-        ends = []
-        for picture in (tiger, truth):
-            # Spread both pictures over all the pieces; the spare ones have no size.
-            slot = index * len(picture) // count
-            spare = index > 0 and slot == (index - 1) * len(picture) // count
-            ends.append((*picture[slot], spare))
-        depth = dice.uniform(*DEPTH_RANGE)
-        for across, rise, _, _ in ends:
-            y = flat(across, rise)[1]
-            if y < EYE_HEIGHT:
-                depth = min(depth, (EYE_HEIGHT - FLOOR) / (EYE_HEIGHT - y))
-        looks = [
-            Look(
-                position=tuple(
-                    e + (p - e) * depth for e, p in zip(eye, flat(across, rise), strict=True)
-                ),
-                size=0.0 if spare else cell * depth,
-                colour=COLOURS[key],
-                glow=GLOW[key] * BRIGHTNESS[sector_id],
+    def shards(shapes: list[Shape]) -> tuple[Shard, ...]:
+        cut = []
+        for shape in shapes:
+            first = shape.points[0]
+            for b, c in zip(shape.points[1:], shape.points[2:], strict=False):
+                for triangle in split((first, b, c), side):
+                    depth = dice.uniform(*LAYER_DEPTH[shape.layer])
+                    tumble = (dice.uniform(-1, 1), dice.uniform(-1, 1), dice.uniform(-1, 1))
+                    cut.append((shape.paint, [on_plane(p) for p in triangle], depth, tumble))
+        # If anything would go underground or behind its wall, the whole picture
+        # comes nearer, so the layers keep their order.
+        nearer = 1.0
+        backdrop = BACKDROP.get(sector_id)
+        for _, flat, depth, _ in cut:
+            for corner in flat:
+                if corner[1] < EYE_HEIGHT:
+                    deepest = (EYE_HEIGHT - FLOOR) / (EYE_HEIGHT - corner[1])
+                    nearer = min(nearer, deepest / depth)
+                if backdrop is not None and corner[2] < backdrop:
+                    deepest = (backdrop - eye[2]) / (corner[2] - eye[2])
+                    nearer = min(nearer, deepest / depth)
+        built = []
+        for paint, flat, depth, tumble in cut:
+            corners = [
+                tuple(e + (p - e) * depth * nearer for e, p in zip(eye, corner, strict=True))
+                for corner in flat
+            ]
+            centre = tuple(sum(axis) / 3 for axis in zip(*corners, strict=True))
+            local = tuple(
+                tuple(c - m for c, m in zip(corner, centre, strict=True)) for corner in corners
             )
-            for across, rise, key, spare in ends
-        ]
-        tumble = (dice.uniform(-1, 1), dice.uniform(-1, 1), dice.uniform(-1, 1))
-        pieces.append(Piece(tiger=looks[0], truth=looks[1], tumble=tumble))
-    return pieces
+            colour, glow = PAINT[paint]
+            built.append(Shard(centre, local, colour, glow, tumble))
+        # Left to right, so each shard travels a short way when the picture changes.
+        return tuple(sorted(built, key=lambda s: project(s.centre)[0]))
 
-
-def blend(piece: Piece, morph: float) -> Look:
-    """The piece on its way from the tiger (0) to the truth (1)."""
-    eased = morph * morph * (3.0 - 2.0 * morph)
-    a, b = piece.tiger, piece.truth
-
-    def mix(x: float, y: float) -> float:
-        return x + (y - x) * eased
-
-    return Look(
-        position=tuple(mix(x, y) for x, y in zip(a.position, b.position, strict=True)),
-        size=mix(a.size, b.size),
-        colour=tuple(mix(x, y) for x, y in zip(a.colour, b.colour, strict=True)),
-        glow=mix(a.glow, b.glow),
+    tiger, truth = PICTURES[sector_id]
+    return Illusion(
+        tiger=shards(tiger(clue, project)),
+        truth=shards(truth(clue, project)) if truth else (),
     )
+
+
+def transition(illusion: Illusion, morph: float) -> list[tuple[bool, int, Vector, float]]:
+    """(is truth, index, centre, size) of every shard on screen at this moment.
+
+    The tiger shards fly to the places of the truth and vanish while the truth
+    grows. With no second picture they simply fall to the ground.
+    """
+    clamped = max(0.0, min(1.0, morph))
+    t = clamped * clamped * (3.0 - 2.0 * clamped)
+
+    def mix(a: Vector, b: Vector) -> Vector:
+        return tuple(x + (y - x) * t for x, y in zip(a, b, strict=True))
+
+    tiger, truth = illusion.tiger, illusion.truth
+    shown = []
+    if t < 1.0:
+        for index, shard in enumerate(tiger):
+            goal = (
+                truth[index * len(truth) // len(tiger)].centre
+                if truth
+                else (shard.centre[0], FLOOR, shard.centre[2])
+            )
+            shown.append((False, index, mix(shard.centre, goal), 1.0 - t))
+    if t > 0.0:
+        for index, shard in enumerate(truth):
+            source = tiger[index * len(tiger) // len(truth)].centre
+            shown.append((True, index, mix(source, shard.centre), t))
+    return shown
 
 
 def scatter(player: tuple[float, float], spot: tuple[float, float]) -> float:
