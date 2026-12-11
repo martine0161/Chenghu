@@ -30,8 +30,17 @@ const post = (e, body) =>
     method: "POST",
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
-const basic = (password) => ({ Authorization: `Basic ${btoa(`admin:${password}`)}` });
-const read = (e, path) => call(e, path, { headers: basic("tigre-secreto") });
+const form = (e, path, fields = {}, headers = {}) =>
+  call(e, path, {
+    method: "POST",
+    headers: { Origin: "https://x.test", ...headers },
+    body: new URLSearchParams(fields),
+  });
+const login = (e, password = "tigre-secreto", headers) =>
+  form(e, "/admin/login", { password }, headers);
+/** The Cookie header a signed-in browser sends. */
+const session = async (e) => ({ Cookie: (await login(e)).headers.get("Set-Cookie").split(";")[0] });
+const read = async (e, path) => call(e, path, { headers: await session(e) });
 const match = {
   player_alias: "Ana",
   outcome: "victory_full",
@@ -94,33 +103,86 @@ test("unknown API routes are 404 and everything else is the web page", async () 
   assert.deepEqual(await (await call(e, "/health")).json(), { status: "ok" });
 });
 
-const remove = (e, id, headers) =>
-  call(e, "/admin/delete", {
-    method: "POST",
-    headers: { ...basic("tigre-secreto"), Origin: "https://x.test", ...headers },
-    body: new URLSearchParams({ id: String(id) }),
-  });
+const remove = async (e, id, headers) =>
+  form(e, "/admin/delete", { id: String(id) }, { ...(await session(e)), ...headers });
 
-test("the admin panel needs the password", async () => {
+test("a visitor gets a sign-in page, not the results", async () => {
   const e = env();
-  for (const headers of [{}, basic("wrong"), { Authorization: "Basic %%%" }]) {
-    const res = await call(e, "/admin", { headers });
-    assert.equal(res.status, 401);
-    assert.match(res.headers.get("WWW-Authenticate"), /^Basic/);
+  await post(e, match);
+  const res = await call(e, "/admin");
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.ok(html.includes('type="password"'));
+  assert.ok(!html.includes("Ana"));
+  assert.equal(res.headers.get("WWW-Authenticate"), null);
+});
+
+test("the right password opens a protected session; a wrong one does not", async () => {
+  const e = env();
+  const wrong = await login(e, "wrong");
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.headers.get("Set-Cookie"), null);
+  assert.ok((await wrong.text()).includes("Contraseña incorrecta"));
+
+  const right = await login(e);
+  assert.equal(right.status, 303);
+  assert.equal(right.headers.get("Location"), "/admin");
+  for (const flag of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"]) {
+    assert.ok(right.headers.get("Set-Cookie").includes(flag), flag);
   }
-  assert.equal((await call(e, "/admin", { headers: basic("tigre-secreto") })).status, 200);
+  const html = await (await read(e, "/admin")).text();
+  assert.ok(html.includes("Resultados de Chenghu"));
+  assert.ok(html.includes("Cerrar sesión"));
+});
+
+test("signing out removes the session", async () => {
+  const e = env();
+  const res = await form(e, "/admin/logout", {}, await session(e));
+  assert.equal(res.status, 303);
+  assert.match(res.headers.get("Set-Cookie"), /^chenghu_admin=;.*Max-Age=0/);
+});
+
+test("forged, expired and old-password sessions are rejected", async () => {
+  const e = env();
+  const { Cookie } = await session(e);
+  const [name, value] = Cookie.split("=");
+  const [expires, signature] = value.split(".");
+  const bad = [
+    `${name}=${Number(expires) + 1}.${signature}`,
+    `${name}=${expires}.${"0".repeat(signature.length)}`,
+    `${name}=garbage`,
+  ];
+  for (const cookie of bad) {
+    assert.equal((await call(e, "/api/matches", { headers: { Cookie: cookie } })).status, 401, cookie);
+  }
+  const changed = { ...e, ADMIN_PASSWORD: "otra" };
+  assert.equal((await call(changed, "/api/matches", { headers: { Cookie } })).status, 401);
+  const realNow = Date.now;
+  Date.now = () => realNow() + 13 * 60 * 60 * 1000;
+  try {
+    assert.equal((await call(e, "/api/matches", { headers: { Cookie } })).status, 401);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("other sites cannot sign in or out for you", async () => {
+  const e = env();
+  const evil = { Origin: "https://evil.test" };
+  assert.equal((await login(e, "tigre-secreto", evil)).status, 403);
+  assert.equal((await form(e, "/admin/logout", {}, evil)).status, 403);
 });
 
 test("without a configured password the panel stays closed", async () => {
   const e = { ...env(), ADMIN_PASSWORD: undefined };
-  assert.equal((await call(e, "/admin", { headers: basic("") })).status, 401);
+  assert.equal((await login(e, "")).status, 401);
 });
 
 test("the panel lists every result and escapes player names", async () => {
   const e = env();
   await post(e, { ...match, player_alias: "<script>x</script>" });
   await post(e, match);
-  const html = await (await call(e, "/admin", { headers: basic("tigre-secreto") })).text();
+  const html = await (await read(e, "/admin")).text();
   assert.ok(html.includes("Ana"));
   assert.ok(html.includes("&lt;script&gt;x&lt;/script&gt;"));
   assert.ok(!html.includes("<script>x"));
@@ -138,7 +200,7 @@ test("the admin can delete a fake result, but another site cannot", async () => 
 test("results download as a spreadsheet that cannot run formulas", async () => {
   const e = env();
   await post(e, { ...match, player_alias: '=1+1,"x"' });
-  const res = await call(e, "/admin/results.csv", { headers: basic("tigre-secreto") });
+  const res = await read(e, "/admin/results.csv");
   assert.match(res.headers.get("Content-Type"), /text\/csv/);
   assert.ok((await res.text()).includes(`"'=1+1,""x"""`));
 });
@@ -161,11 +223,15 @@ test("many viewers share one database read", async () => {
 test("only the admin can read results; anyone's game can still send them", async () => {
   const e = env();
   assert.equal((await post(e, match)).status, 201);
+  const oldStyle = { Authorization: `Basic ${btoa("admin:tigre-secreto")}` };
   for (const path of ["/api/matches", "/api/stats"]) {
     assert.equal((await call(e, path)).status, 401, path);
-    assert.equal((await call(e, path, { headers: basic("wrong") })).status, 401, path);
+    assert.equal((await call(e, path, { headers: oldStyle })).status, 401, path);
     assert.equal((await read(e, path)).status, 200, path);
-    // A cached answer must not leak to someone without the password.
+    // A cached answer must not leak to someone who is not signed in.
     assert.equal((await call(e, path)).status, 401, path);
   }
+  assert.equal((await call(e, "/admin/results.csv")).status, 303);
+  assert.equal((await form(e, "/admin/delete", { id: "1" })).status, 401);
+  assert.equal((await (await read(e, "/api/stats")).json()).total_matches, 1);
 });
