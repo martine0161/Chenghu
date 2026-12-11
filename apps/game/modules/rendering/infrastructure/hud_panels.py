@@ -18,7 +18,7 @@ RED = (255, 105, 95)
 # Each new believer is the proverb happening in front of the player.
 FLASH_TEXT = {
     "calm": "¡RUMOR CALMADO!",
-    "won": "¡GANASTE! No queda nadie que crea en el tigre",
+    "won": "¡GANASTE! Desmentiste a los tres testigos",
     "warning": "¡Cuidado! La gente empieza a murmurar",
     "error": "Ahora DOS personas aseguran que hay un tigre",
     "tiger": "TRES personas lo aseguran: ¡EL TIGRE ES REAL!",
