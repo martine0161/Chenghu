@@ -53,6 +53,7 @@ def _hud_view(session: GameSession) -> HudView:
         ending_lines=tuple(session.ending_summary()),
         ending_story=session.ending_narration(),
         escaped=session.escaped,
+        trail=session.guide_trail(),
         heard=session.heard_witnesses(),
         solved=session.solved_scenes(),
         viewpoints=tuple(

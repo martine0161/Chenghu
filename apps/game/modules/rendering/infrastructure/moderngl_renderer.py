@@ -53,6 +53,7 @@ from .shaders import (
 from .signs import BOARD_HEIGHT, BOARD_WIDTH, Sign, paint_sign, place_signs
 from .sky import SKY_FRAG, SKY_VERT
 from .text import fit_text, wrap_text
+from .trail import trail_chevrons
 from .views import HudView, TownspersonView, ViewpointView
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
@@ -759,6 +760,24 @@ class ModernGLStoryRenderer:
             np.asarray([(*corner, *normal, 0.0, 0.0) for corner in shard.corners], dtype=np.float32)
         )
 
+    def _draw_trail(self, player_pos: tuple[float, float, float], ticks_s: float) -> None:
+        """Soft gold chevrons on the cobbles, only while the player needs them."""
+        if self._hud.trail is None or self._shadow_pass or self._reflection_pass:
+            return
+        x, z, strength = self._hud.trail
+        for cx, cz, heading, light in trail_chevrons((player_pos[0], player_pos[2]), (x, z), ticks_s):
+            base = glm.rotate(
+                glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.025, cz)), heading, glm.vec3(0, 1, 0)
+            )
+            # Two strokes that meet at the tip, which is ahead (local +z).
+            for side in (-1.0, 1.0):
+                m = glm.translate(base, glm.vec3(side * 0.13, 0.0, 0.0))
+                m = glm.rotate(m, -side * glm.radians(48.0), glm.vec3(0, 1, 0))
+                m = glm.scale(m, glm.vec3(0.07, 0.012, 0.40))
+                self._draw_box_matrix(
+                    m, (1.0, 0.80, 0.36, 0.75 * strength * light), emissive=0.75
+                )
+
     def _draw_footprints(self, proof: ViewpointView, glow: float) -> None:
         """Where to stand, pointing at what to look at."""
         x, z = proof.spot
@@ -1129,6 +1148,7 @@ class ModernGLStoryRenderer:
             )
             if outcome == "in_progress":
                 self._draw_illusions(sector_states, player_pos, ticks_s)
+                self._draw_trail(player_pos, ticks_s)
             active_sector_id = objective[0] if objective else None
             if outcome == "awakening":
                 pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
