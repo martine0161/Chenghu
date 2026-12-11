@@ -1904,8 +1904,22 @@ class ModernGLStoryRenderer:
             "WASD mover · Mouse mirar · Shift correr · F Vista del Miedo · E usar · F11 pantalla completa", True, (190, 195, 215)
         )
         self._hud_surface.blit(keys, ((self.width - keys.get_width()) // 2, bottom + 18))
-        cta = self._font_md.render("[ Pulsa ESPACIO para despertar ]", True, (90, 245, 185))
-        self._hud_surface.blit(cta, ((self.width - cta.get_width()) // 2, bottom + 54))
+        self._draw_name_field(bottom + 50)
+        cta = self._font_md.render("[ Pulsa ENTER para despertar ]", True, (90, 245, 185))
+        self._hud_surface.blit(cta, ((self.width - cta.get_width()) // 2, bottom + 106))
+
+    def _draw_name_field(self, top: int) -> None:
+        box = pygame.Rect((self.width - 440) // 2, top, 440, 42)
+        pygame.draw.rect(self._hud_surface, (14, 15, 28, 235), box, border_radius=8)
+        pygame.draw.rect(self._hud_surface, (255, 210, 110), box, 2, border_radius=8)
+        name = self._hud.player_name
+        caret = "_" if pygame.time.get_ticks() // 500 % 2 else " "
+        text = self._font_md.render(
+            name + caret if name else "Escribe tu nombre",
+            True,
+            (245, 240, 225) if name else (150, 152, 175),
+        )
+        self._hud_surface.blit(text, text.get_rect(center=box.center))
 
     def _draw_top_bar(
         self, voices: int, rem: float, debunked: int, total: int, fear: bool

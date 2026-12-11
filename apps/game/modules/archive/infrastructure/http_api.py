@@ -21,7 +21,7 @@ class HttpApiArchiveAdapter(MatchArchivePort):
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._fallback = fallback or LocalJsonArchiveAdapter()
-        self._client = client or httpx.Client(base_url=self._base_url, timeout=1.5)
+        self._client = client or httpx.Client(base_url=self._base_url, timeout=8.0)
 
     def record(self, payload: MatchResultCreate) -> MatchResultResponse:
         try:
