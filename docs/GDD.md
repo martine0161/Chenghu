@@ -46,6 +46,9 @@ away. Other messages leave the screen after 8 seconds.
 
 3. **Ending**, with an explanation of why it happened.
 
+The three witnesses stand at alternating sides of the street, each across from
+their proof, so the player has to look around instead of walking straight ahead.
+
 ## Investigation
 
 **Fear Vision** (`F` or right click) shows the auras of frightened people and
@@ -60,7 +63,8 @@ Two questions per witness, three answers each, shuffled, 30 seconds per question
    was assumed.
 2. **Show what it was:** pick the explanation the proof supports.
 
-The three answers share the same grammatical form and a similar length. Clues
+Answers are a few words long (32 characters at most), so a question is read at a
+glance. The three answers share the same grammatical form and a similar length. Clues
 describe what is seen without stating the conclusion, and wrong answers reuse
 their words, so neither length nor word matching finds the right one (enforced by
 `test_interrogation.py`).
@@ -118,9 +122,10 @@ the rumor grow.
 
 ## Audio
 
-- Recorded Spanish voice lines for two witnesses, two reactions and the endings,
-  one voice at a time; the ending waits for the last line to finish. Every other
-  line is subtitles only.
+- Every witness line (claim, follow-up, reactions and the answer to silence) and
+  every ending is spoken in Spanish, with a different voice per witness and
+  subtitles on screen. One voice plays at a time; the ending waits for the last
+  line to finish. `scripts/generate_voices.py` records the lines from the script.
 - Everything else is synthesized: market ambience, footsteps, effects and a
   heartbeat that starts at 2 voices and speeds up during the chase.
 

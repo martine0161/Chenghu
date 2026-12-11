@@ -72,7 +72,7 @@ def test_the_ending_voice_waits_for_the_last_line(monkeypatch: pytest.MonkeyPatc
     pygame.mixer.quit()
     audio = PygameAudioAdapter()
     try:
-        audio.play_cue("debunk_condemnation")
+        audio.play_cue("reply_condemnation_1_0")
         channel = pygame.mixer.Channel(2)
         line = channel.get_sound()
 

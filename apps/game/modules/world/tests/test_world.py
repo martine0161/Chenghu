@@ -26,7 +26,8 @@ def test_awakening_raises_eye_height_and_fear_vision_toggles() -> None:
 def test_nearest_interactable_detects_prejudice_witness() -> None:
     world = WorldService()
     world.stand_up()
-    world.move(forward=1.0, strafe=0.0, dt=3.3)  # z = 21 - 15.84 = 5.16 (near witness at z=5)
+    witness = world.snapshot().layouts[0].witness_pos
+    world.teleport_player(Vec3(witness.x, 1.7, witness.z + 1.0))
     target = world.nearest_interactable({"prejudice": "pending"})
     assert target is not None
     assert target.sector_id == "prejudice"

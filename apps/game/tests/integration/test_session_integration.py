@@ -66,8 +66,8 @@ def test_session_proximity_callout_and_interact_prompt_do_not_give_clues_away() 
     session = GameSession(clock=clock, skip_awakening=True, audio=audio)
     assert "guide_start" in audio.cues_played
 
-    # Walk forward toward Scene 1 witness (z=21 -> z=13, within 10.5m of z=5)
-    for _ in range(18):
+    # Walk down the street until the first witness is within earshot.
+    for _ in range(22):
         clock.advance(0.1)
         session.step(forward=1.0)
     assert "witness_prejudice" in audio.cues_played

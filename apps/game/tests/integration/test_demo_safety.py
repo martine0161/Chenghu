@@ -94,7 +94,7 @@ def test_a_new_voice_line_replaces_the_previous_one(monkeypatch: pytest.MonkeyPa
         assert not audio.is_voice_playing()
         audio.play_cue("witness_gossip")
         first = pygame.mixer.Channel(2).get_sound()
-        audio.play_cue("debunk_condemnation")
+        audio.play_cue("reply_condemnation_1_0")
 
         assert audio.is_voice_playing()
         assert pygame.mixer.Channel(2).get_sound() is not first
@@ -173,7 +173,7 @@ def test_the_interrogation_keeps_the_clue_in_sight() -> None:
     _open_dialogue(session)
 
     assert session.active_dialogue is not None
-    assert "retazo" in session.active_dialogue.clue.lower()
+    assert "tela" in session.active_dialogue.clue.lower()
 
 
 @pytest.mark.parametrize(

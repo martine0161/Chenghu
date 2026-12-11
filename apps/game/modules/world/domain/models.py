@@ -75,28 +75,32 @@ class SectorLayout:
 
 
 def default_sector_layouts() -> list[SectorLayout]:
-    """Sequential guided market street: Prejudice -> Gossip -> Condemnation."""
+    """Prejudice -> Gossip -> Condemnation down the street, in a zigzag.
+
+    Each witness stands at one side, across from their proof, so the player has to
+    look around instead of walking a straight line.
+    """
     return [
         SectorLayout(
             sector_id="prejudice",
             lantern_pos=Vec3(-4.5, 0.0, 8.0),
             clue_pos=Vec3(-4.0, 0.0, 6.0),
-            decoy_pos=Vec3(4.0, 0.0, 6.5),
-            witness_pos=Vec3(0.0, 0.0, 5.0),
+            decoy_pos=Vec3(3.6, 0.0, 9.2),
+            witness_pos=Vec3(4.6, 0.0, 3.0),
         ),
         SectorLayout(
             sector_id="gossip",
             lantern_pos=Vec3(4.5, 0.0, -5.0),
             clue_pos=Vec3(4.0, 0.0, -7.0),
-            decoy_pos=Vec3(-4.0, 0.0, -6.5),
-            witness_pos=Vec3(0.0, 0.0, -8.0),
+            decoy_pos=Vec3(-2.5, 0.0, -3.0),
+            witness_pos=Vec3(-4.8, 0.0, -8.0),
         ),
         SectorLayout(
             sector_id="condemnation",
             lantern_pos=Vec3(-4.5, 0.0, -18.0),
             clue_pos=Vec3(-4.0, 0.0, -19.5),
-            decoy_pos=Vec3(4.0, 0.0, -19.0),
-            witness_pos=Vec3(0.0, 0.0, -21.0),
+            decoy_pos=Vec3(2.5, 0.0, -16.0),
+            witness_pos=Vec3(4.1, 0.0, -20.8),
         ),
     ]
 

@@ -31,7 +31,7 @@ class Interrogation:
     questions: tuple[Question, Question]
 
 
-SILENCE_REACTION = "¿No dice nada? ¡Entonces usted también lo cree!"
+SILENCE_REACTION = "¿Se queda callado? ¡Usted también lo cree!"
 
 INTERROGATIONS: dict[SectorId, Interrogation] = {
     SectorId.PREJUDICE: Interrogation(
@@ -39,40 +39,20 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
         questions=(
             Question(
                 step_label="Duda de su historia",
-                witness_line="¡Vi rayas naranjas y negras junto al carro del forastero! ¡Él trajo una bestia!",
+                witness_line="¡Vi rayas naranjas y negras junto al carro del forastero!",
                 answers=(
-                    Answer(
-                        "¿Las rayas se movían, o estuvieron quietas todo el tiempo?",
-                        "Quietas... colgaban ahí. Pensé que la bestia estaba agazapada.",
-                        correct=True,
-                    ),
-                    Answer(
-                        "¿Las rayas se movían muy rápido cuando usted salió corriendo?",
-                        "¡No me quedé a mirar! Corrí, ¡y usted debería hacer lo mismo!",
-                    ),
-                    Answer(
-                        "¿El forastero estaba junto a su carro cuando usted las vio?",
-                        "¡Ahí mismo, tan tranquilo! ¡Claro, si él la trajo!",
-                    ),
+                    Answer("¿Esas rayas se movían?", "Quietas... colgaban ahí.", correct=True),
+                    Answer("¿Esas rayas eran grandes?", "¡Enormes! ¡Así de anchas!"),
+                    Answer("¿Estaba ahí el forastero?", "¡Ahí mismo! ¡Claro, él la trajo!"),
                 ),
             ),
             Question(
                 step_label="Demuestra qué eran",
-                witness_line="Quietas, sí... pero eran rayas de tigre. ¿Qué otra cosa iban a ser?",
+                witness_line="Quietas, sí... Pero, ¿qué otra cosa iban a ser?",
                 answers=(
-                    Answer(
-                        "Una tela de su propio puesto, teñida hoy y colgada para que seque.",
-                        "Es... es mi seda. La teñí esta tarde. Nunca hubo rayas de nada.",
-                        correct=True,
-                    ),
-                    Answer(
-                        "La capa del forastero, que se rasgó al pasar junto al clavo.",
-                        "¡Su capa rota! ¡Entonces la bestia lo atacó a él primero!",
-                    ),
-                    Answer(
-                        "Una alfombra vieja de su carro, que se enganchó al bajarla.",
-                        "¿Una alfombra? ¡Ese hombre no vende alfombras! No me engañe.",
-                    ),
+                    Answer("Su propia seda, recién teñida.", "Es... mi seda. La teñí esta tarde.", correct=True),
+                    Answer("Una capa rasgada en el clavo.", "¡Rasgada! ¡La bestia lo atacó!"),
+                    Answer("Una alfombra vieja de su carro.", "¡Ese hombre no vende alfombras!"),
                 ),
             ),
         ),
@@ -82,40 +62,20 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
         questions=(
             Question(
                 step_label="Duda de su historia",
-                witness_line="¡El mercader gritó que un tigre pasó por aquí! ¡Mire las vasijas y las huellas!",
+                witness_line="¡El mercader gritó que por aquí pasó un tigre!",
                 answers=(
-                    Answer(
-                        "Cuando él gritó, ¿qué llegaste a ver tú mismo?",
-                        "Ver... nada. Salí y ya estaban las vasijas tiradas y esas huellas.",
-                        correct=True,
-                    ),
-                    Answer(
-                        "Cuando él gritó, ¿viste hacia dónde corría la gente?",
-                        "¡Todos hacia la plaza! ¡Si todos corren, es por algo!",
-                    ),
-                    Answer(
-                        "Cuando él gritó, ¿quién más vio lo mismo que tú?",
-                        "¡Media calle! ¡Y todos lo escucharon igual que yo!",
-                    ),
+                    Answer("¿Y tú qué viste?", "Nada... solo las huellas.", correct=True),
+                    Answer("¿Quién más lo vio?", "¡Media calle lo escuchó!"),
+                    Answer("¿Hacia dónde fue?", "¡Todos corrieron a la plaza!"),
                 ),
             ),
             Question(
                 step_label="Demuestra qué pasó",
-                witness_line="No lo vi... ¿pero las huellas? ¡Algún animal dejó eso!",
+                witness_line="No lo vi... Pero algún animal dejó esas huellas.",
                 answers=(
-                    Answer(
-                        "Un perro que vino a comer, porque un felino esconde las uñas.",
-                        "Uñas... como las del perro del carnicero. Me asusté de un perro.",
-                        correct=True,
-                    ),
-                    Answer(
-                        "Un gato del mercado, porque las huellas junto al cuenco son pequeñas.",
-                        "¿Un gato? ¡Un gato no tumba vasijas así! Era algo más grande.",
-                    ),
-                    Answer(
-                        "Un cerdo suelto, porque dejó marcas mientras buscaba entre los huesos.",
-                        "¿Un cerdo? ¿Y dónde ve usted pezuñas? ¡Eso tiene uñas!",
-                    ),
+                    Answer("Un perro que vino a comer.", "Las uñas... ¡El perro del carnicero!", correct=True),
+                    Answer("Un gato de huellas pequeñas.", "¿Un gato tira vasijas así? ¡No!"),
+                    Answer("Un cerdo buscando huesos.", "¿Y las pezuñas? ¡Eso tiene uñas!"),
                 ),
             ),
         ),
@@ -125,42 +85,53 @@ INTERROGATIONS: dict[SectorId, Interrogation] = {
         questions=(
             Question(
                 step_label="Duda de su historia",
-                witness_line="¡Ya dos juran que la bestia está aquí! ¡Mire esas garras gigantes en el muro!",
+                witness_line="¡Ya somos dos! ¡Mire esas garras gigantes en el muro!",
                 answers=(
-                    Answer(
-                        "Esas garras, ¿se mueven solo cuando sopla el viento?",
-                        "Ahora que lo dice... van y vienen con cada ráfaga.",
-                        correct=True,
-                    ),
-                    Answer(
-                        "Esas garras, ¿se mueven hacia acá o hacia la plaza?",
-                        "¡Hacia acá! ¡Viene por nosotros!",
-                    ),
-                    Answer(
-                        "Esas garras, ¿las vieron también los otros dos?",
-                        "¡Los dos! ¡Y con usted ya somos cuatro!",
-                    ),
+                    Answer("¿Se mueven con el viento?", "Ahora que lo dice... sí.", correct=True),
+                    Answer("¿Vienen hacia nosotros?", "¡Directo hacia aquí!"),
+                    Answer("¿Las vieron los otros?", "¡Los dos! ¡Y con usted, tres!"),
                 ),
             ),
             Question(
                 step_label="Demuestra qué es",
-                witness_line="Se mecen, sí... Entonces, ¿qué es lo que se mueve ahí?",
+                witness_line="Se mecen, sí... Entonces, ¿qué es lo que se mueve?",
                 answers=(
-                    Answer(
-                        "El pino, que tapa el farol y agranda su sombra por todo el muro.",
-                        "Una rama... Casi doy la alarma por la sombra de una rama.",
-                        correct=True,
-                    ),
-                    Answer(
-                        "Un guante olvidado, que cuelga torcido justo al lado del farol.",
-                        "¿Un guante del tamaño de un carro? ¡No me tome por tonta!",
-                    ),
-                    Answer(
-                        "Un trapo de cinco puntas, que cuelga torcido delante del farol.",
-                        "Un trapo se agita sin parar. ¡Eso abre y cierra los dedos!",
-                    ),
+                    Answer("Un pino que tapa la luz.", "Una rama... Era solo una rama.", correct=True),
+                    Answer("Un guante junto al farol.", "¿Un guante tan grande? ¡No!"),
+                    Answer("Un trapo de cinco puntas.", "¡Un trapo no mueve los dedos!"),
                 ),
             ),
         ),
     ),
 }
+
+
+@dataclass(frozen=True)
+class VoiceLine:
+    """One line a witness says out loud; `cue_id` names its recording."""
+
+    cue_id: str
+    sector_id: SectorId
+    text: str
+
+
+def reply_cue(sector_id: SectorId, step: int, answer: Answer) -> str:
+    index = INTERROGATIONS[sector_id].questions[step].answers.index(answer)
+    return f"reply_{sector_id.value}_{step}_{index}"
+
+
+def voice_lines() -> list[VoiceLine]:
+    """Everything the witnesses say, so no line is left for the player to read alone."""
+    lines: list[VoiceLine] = []
+    for sector_id, interrogation in INTERROGATIONS.items():
+        first, second = interrogation.questions
+        lines.append(VoiceLine(f"witness_{sector_id.value}", sector_id, first.witness_line))
+        lines.append(VoiceLine(f"ask_{sector_id.value}", sector_id, second.witness_line))
+        for step, question in enumerate(interrogation.questions):
+            for answer in question.answers:
+                # A right first answer leads straight into the follow-up line.
+                if step == 0 and answer.correct:
+                    continue
+                lines.append(VoiceLine(reply_cue(sector_id, step, answer), sector_id, answer.reaction))
+        lines.append(VoiceLine(f"silence_{sector_id.value}", sector_id, SILENCE_REACTION))
+    return lines

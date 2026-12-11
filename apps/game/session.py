@@ -21,6 +21,7 @@ from modules.rumor.public import (
     SectorDebunked,
     SectorId,
     TigerMaterialized,
+    reply_cue,
 )
 from modules.world.public import InteractableTarget, TargetKind, Vec3, WorldService, WorldSnapshot
 from shared.clock import ClockPort
@@ -303,6 +304,7 @@ class GameSession:
         self._examined = None
         interrogation = INTERROGATIONS[sector_id]
         question = interrogation.questions[step]
+        self._audio.play_cue(f"witness_{sector_id.value}" if step == 0 else f"ask_{sector_id.value}")
         answers = list(question.answers)
         if self._rng is not None:
             self._rng.shuffle(answers)
@@ -325,29 +327,36 @@ class GameSession:
             return
         self._answers_open_at = self._clock.now() + ANSWER_LOCK_SEC
         answer = dialogue.answers[option - 1]
+        reply = reply_cue(dialogue.sector_id, dialogue.step, answer)
         if not answer.correct:
             dialogue.answers.remove(answer)
-            self._fail_question(dialogue, answer.reaction, "respondiste mal a")
+            self._fail_question(dialogue, answer.reaction, "respondiste mal a", reply)
         elif dialogue.step == 0:
             self._audio.play_cue("clue_found")
             self._ask(dialogue.sector_id, step=1)
         else:
             self.active_dialogue = None
             self.status_banner = f'{dialogue.speaker}: "{answer.reaction}"'
+            # Spoken before the verdict, so an ending narration queues after it.
+            self._audio.play_cue(reply)
             self._rumor.confront_witness(dialogue.sector_id, present_evidence=True)
 
     def _answer_with_silence(self) -> None:
         dialogue = self.active_dialogue
         if dialogue is not None:
-            self._fail_question(dialogue, SILENCE_REACTION, "te quedaste callado ante")
+            cue = f"silence_{dialogue.sector_id.value}"
+            self._fail_question(dialogue, SILENCE_REACTION, "te quedaste callado ante", cue)
 
-    def _fail_question(self, dialogue: ActiveDialogue, reaction: str, what: str) -> None:
+    def _fail_question(
+        self, dialogue: ActiveDialogue, reaction: str, what: str, voice_cue: str
+    ) -> None:
         dialogue.reaction = reaction
         dialogue.deadline = self._clock.now() + QUESTION_SEC
         speaker = dialogue.speaker[0].lower() + dialogue.speaker[1:]
         self._mistake_cause = f"{what} {speaker}".replace(" a el ", " al ")
         self._flash = ("error", self._clock.now())
         self._audio.play_cue("rumor_grows")
+        self._audio.play_cue(voice_cue)
         self._rumor.make_mistake(self._mistake_cause)
 
     def time_to_answer(self) -> float:
