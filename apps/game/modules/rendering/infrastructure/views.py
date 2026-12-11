@@ -77,3 +77,5 @@ class HudView:
     # (x, z, whether the player already has the proof) of the witness to talk to
     marker: tuple[float, float, bool] | None = None
     clue_card_text: str = ""
+    # What the player has typed on the title screen
+    player_name: str = ""

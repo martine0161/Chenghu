@@ -1,0 +1,13 @@
+name = "chenghu"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+routes = [{ pattern = "chenghu.m6dreamer.com", custom_domain = true }]
+
+[assets]
+directory = "../../apps/web"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/health"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chenghu"

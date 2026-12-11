@@ -89,6 +89,23 @@ npm run test:web
 
 Asset licenses are listed in [CREDITS](apps/game/assets/CREDITS.md).
 
+## Downloadable Game & Online Board
+
+The title screen asks for the player's name. The downloaded game uploads each
+result to `https://chenghu.m6dreamer.com`; running from source uploads nothing
+unless `CHENGHU_API_URL` is set.
+
+```powershell
+# Build dist/Chenghu-Windows.zip
+uv run --with pyinstaller python scripts/build_windows.py
+
+# Online board (Cloudflare Workers + D1), from deploy/cloudflare
+node --test worker.test.mjs
+npx wrangler@4 login
+npx wrangler@4 deploy
+npx wrangler@4 d1 execute chenghu --remote --file=schema.sql
+```
+
 ## Optional Backend & Web Portal
 
 ```powershell

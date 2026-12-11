@@ -40,6 +40,7 @@ from modules.world.public import (
     WorldService,
     WorldSnapshot,
 )
+from name_entry import ANONYMOUS
 from shared.clock import ClockPort
 from shared.events import EventBus
 
@@ -142,6 +143,8 @@ class GameSession:
         self._audio: AudioPort = audio or NullAudioAdapter()
         self._archive: MatchArchivePort | None = archive
         self.started = started
+        # What the result is filed under; the title screen fills it in.
+        self.player_alias = ""
         # Without an RNG the answers keep the script order (deterministic tests).
         self._rng = rng
         self._places = deal_places(rng) if rng is not None else []
@@ -253,6 +256,7 @@ class GameSession:
             snap = self._rumor.snapshot()
             self._archive.record(
                 MatchResultCreate(
+                    player_alias=self.player_alias.strip() or ANONYMOUS,
                     outcome=EndingType(event.outcome),
                     belief_voices=snap.belief_voices,
                     debunked_count=snap.debunked_count,

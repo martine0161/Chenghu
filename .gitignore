@@ -28,3 +28,7 @@ odd/
 Thumbs.db
 .vscode/
 .idea/
+
+# Windows build
+dist/
+build/

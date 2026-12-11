@@ -13,7 +13,11 @@ if _REPO_ROOT not in sys.path:
 
 import pygame
 from controls import KeyAction, answer_for_key, route_key, should_pause_on_focus_loss
-from modules.archive.public import HttpApiArchiveAdapter, LocalJsonArchiveAdapter
+from modules.archive.public import (
+    BackgroundArchive,
+    HttpApiArchiveAdapter,
+    LocalJsonArchiveAdapter,
+)
 from modules.audio.public import PygameAudioAdapter
 from modules.rendering.public import (
     DialogueView,
@@ -24,6 +28,7 @@ from modules.rendering.public import (
     ViewpointView,
 )
 from modules.rumor.public import SectorId
+from name_entry import NameEntry, TitleAction, api_url
 from session import GameSession
 from shared.clock import PausableClock, SystemClock
 
@@ -53,6 +58,7 @@ def _hud_view(session: GameSession) -> HudView:
         ending_lines=tuple(session.ending_summary()),
         ending_story=session.ending_narration(),
         escaped=session.escaped,
+        player_name=session.player_alias,
         trail=session.guide_trail(),
         marker=session.witness_marker(),
         heard=session.heard_witnesses(),
@@ -154,8 +160,13 @@ def run_game() -> None:
     renderer = ModernGLStoryRenderer()
     audio = PygameAudioAdapter()
     local_archive = LocalJsonArchiveAdapter()
-    api_url = os.getenv("CHENGHU_API_URL")
-    archive = HttpApiArchiveAdapter(api_url, fallback=local_archive) if api_url else local_archive
+    url = api_url(os.environ, frozen=getattr(sys, "frozen", False))
+    archive = (
+        BackgroundArchive(HttpApiArchiveAdapter(url, fallback=local_archive))
+        if url
+        else local_archive
+    )
+    name_entry = NameEntry()
     clock = PausableClock(SystemClock())
     rng = random.Random()
     session = GameSession(clock=clock, started=False, audio=audio, archive=archive, rng=rng)
@@ -171,6 +182,14 @@ def run_game() -> None:
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     renderer.toggle_fullscreen()
+                elif not session.started and event.type in (pygame.KEYDOWN, pygame.TEXTINPUT):
+                    title_action = name_entry.handle(event)
+                    session.player_alias = name_entry.name
+                    if title_action == TitleAction.QUIT:
+                        running = False
+                    elif title_action == TitleAction.START:
+                        session.player_alias = name_entry.alias
+                        session.start()
                 elif (
                     event.type == pygame.KEYDOWN
                     and event.key == pygame.K_ESCAPE
@@ -199,11 +218,10 @@ def run_game() -> None:
                         session = GameSession(
                             clock=clock, started=False, audio=audio, archive=archive, rng=rng
                         )
+                        session.player_alias = name_entry.alias
                         session.start()
                     elif renderer.toggle_effect(pygame.key.name(event.key).upper()) or clock.paused:
                         continue
-                    elif event.key in (pygame.K_SPACE, pygame.K_RETURN) and not session.started:
-                        session.start()
                     elif event.key == pygame.K_f:
                         session.toggle_fear_vision()
                     elif event.key == pygame.K_F3:
