@@ -4,103 +4,94 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chenghu — Tres personas hacen un tigre</title>
+  <meta name="description" content="Un juego 3D de 5 minutos: desmiente el rumor antes de que el tigre sea real.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="hero">
-    <p class="eyebrow">Sān rén chéng hǔ · 三人成虎</p>
-    <h1>CHENGHU</h1>
-    <p class="subtitle">
-      Nadie vio un tigre... hasta que tres personas lo señalaron.<br>
-      Un thriller psicológico 3D en PyGame + ModernGL de máximo 5 minutos.
-    </p>
-    <div class="cta-row">
-      <a href="#descargar" class="btn primary">Descargar para Windows</a>
-      <a href="#tabla" class="btn secondary">Ver quién frenó el rumor</a>
+    <nav class="topbar">
+      <a href="#como-jugar">Cómo jugar</a>
+      <a href="#descargar">Instalar</a>
+      <a href="#tabla">Resultados</a>
+    </nav>
+    <div class="hero-text">
+      <h1>CHENGHU</h1>
+      <p>Tres personas dicen que hay un tigre en el mercado. Tienes 5 minutos para demostrar que no existe.</p>
+      <a id="download-link" class="btn"
+        href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Setup.exe">Descargar el juego</a>
+      <small>Gratis, para computadoras con Windows (55 MB)</small>
     </div>
   </header>
 
   <main>
-    <section id="premisa" class="card">
-      <h2>La Premisa</h2>
-      <p>
-        Si una persona dice que hay un tigre en el mercado, no le crees. Si lo dicen
-        <strong>tres</strong>, sí. Y aquí, además, se vuelve real. Con tu
-        <strong>Vista del Miedo</strong>, tienes 5 minutos para buscar pruebas en tres
-        escenas (<em>El Prejuicio</em>, <em>El Chisme</em> y <em>La Condena</em>),
-        interrogar a cada testigo y desmentir el rumor antes de que la bestia aparezca.
-      </p>
-    </section>
-
-    <section id="descargar" class="card">
-      <h2>Juega en tu computadora</h2>
+    <section id="como-jugar">
+      <h2>Cómo se gana</h2>
       <ol class="steps">
-        <li>Descarga el instalador y ábrelo. Si Windows muestra un aviso, elige
-          <strong>Más información</strong> y luego <strong>Ejecutar de todas formas</strong>.</li>
-        <li>Pulsa <strong>Instalar</strong>. El juego se abre solo y deja un ícono en tu escritorio.</li>
-        <li>Escribe tu nombre, pulsa Enter y juega. Tu resultado aparece aquí abajo.</li>
+        <li><h3>Escucha al testigo</h3><p>Sigue las marcas doradas, acércate y pulsa <strong>E</strong>.</p></li>
+        <li><h3>Busca la prueba</h3><p>Con <strong>F</strong> la pista brilla. Examínala con <strong>E</strong>.</p></li>
+        <li><h3>Vuelve y desmiéntelo</h3><p>Hazlo con los tres para ganar. Si se acaba el tiempo o el tigre te alcanza, pierdes.</p></li>
       </ol>
-      <p><a id="download-link" class="btn primary"
-        href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Setup.exe">Descargar Chenghu</a></p>
-    </section>
-
-    <section id="tabla" class="grid">
-      <article class="card">
-        <h2>Frenaron el rumor</h2>
-        <ol id="winners" class="board">
-          <li class="muted">Todavía nadie.</li>
-        </ol>
-      </article>
-      <article class="card">
-        <h2 class="danger-title">Se los comió el tigre</h2>
-        <ul id="eaten" class="board">
-          <li class="muted">Todavía nadie.</li>
-        </ul>
-      </article>
-    </section>
-
-    <section id="como-jugar" class="grid">
-      <article class="card">
-        <h3>Controles</h3>
-        <ul>
-          <li><strong>W A S D</strong> — Caminar por el mercado (<strong>Shift</strong> para correr)</li>
-          <li><strong>Mouse</strong> — Mirar alrededor</li>
-          <li><strong>F / Click Der.</strong> — Activar Vista del Miedo (ver auras)</li>
-          <li><strong>E</strong> — Inspeccionar prueba / Hablar con testigo</li>
-          <li><strong>1 / 2 / 3</strong> — Responder al testigo (15 s por pregunta)</li>
-          <li><strong>A / D</strong> — Esquivar el zarpazo en la persecución</li>
-          <li><strong>Esc</strong> — Pausa</li>
-        </ul>
-      </article>
-      <article class="card">
-        <h3>Los 4 Finales</h3>
-        <ul>
-          <li><strong>Victoria Plena:</strong> desmentir a los 3 testigos sin que el rumor crezca.</li>
-          <li><strong>Victoria Amarga:</strong> desmentir a los 3 aunque el rumor haya crecido, o escapar del tigre tras desmentir al menos a uno.</li>
-          <li><strong>Derrota del Tigre:</strong> te alcanza, no llegas a tiempo al portón, o escapas sin haber desmentido a nadie.</li>
-          <li><strong>Derrota (00:00):</strong> El silencio alimentó la mentira.</li>
-        </ul>
-      </article>
-    </section>
-
-    <section id="estadisticas" class="card">
-      <h2>Estadísticas del Rumor Colectivo</h2>
-      <p id="stats-status" class="muted">Consultando servidor...</p>
-      <div class="stats-grid">
-        <div class="stat"><span id="stat-total">0</span><small>Partidas</small></div>
-        <div class="stat"><span id="stat-full">0</span><small>Victorias Plenas</small></div>
-        <div class="stat"><span id="stat-bitter">0</span><small>Victorias Amargas</small></div>
-        <div class="stat danger"><span id="stat-tiger">0</span><small>Tigres Creados</small></div>
-      </div>
-      <h3 class="recent-title">Últimas Partidas</h3>
-      <ul id="recent-matches" class="recent-list">
-        <li class="muted">Sin registros aún.</li>
+      <ul class="keys">
+        <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Caminar</li>
+        <li><span><kbd>Shift</kbd></span>Correr</li>
+        <li><span><kbd>Mouse</kbd></span>Mirar</li>
+        <li><span><kbd>E</kbd></span>Examinar y hablar</li>
+        <li><span><kbd>F</kbd></span>Vista del Miedo</li>
+        <li><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span>Responder</li>
+        <li><span><kbd>A</kbd><kbd>D</kbd></span>Esquivar al tigre</li>
+        <li><span><kbd>Esc</kbd></span>Pausa</li>
       </ul>
+    </section>
+
+    <section id="descargar">
+      <h2>Instálalo en un minuto</h2>
+      <ol class="steps">
+        <li><h3>Descarga</h3><p>Pulsa <a href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Setup.exe">Descargar el juego</a>. Si el navegador duda, elige <strong>Conservar</strong>.</p></li>
+        <li><h3>Instala</h3><p>Abre el archivo y pulsa <strong>Instalar</strong>. El juego se abre solo.</p></li>
+        <li><h3>Juega</h3><p>Escribe tu nombre y pulsa Enter. Tu resultado aparece abajo.</p></li>
+      </ol>
+      <details>
+        <summary>¿Windows no te deja abrirlo?</summary>
+        <p><strong>«Windows protegió su PC»:</strong> pulsa <strong>Más información</strong> y luego <strong>Ejecutar de todas formas</strong>.</p>
+        <p><strong>«El Control inteligente de aplicaciones bloqueó…»:</strong> esa computadora no admite programas de estudiantes sin firma digital. No cambies tu seguridad: juega en la computadora de un compañero.</p>
+      </details>
+    </section>
+
+    <section id="tabla">
+      <h2>Resultados de la clase</h2>
+      <dl class="totals">
+        <div><dt>Partidas</dt><dd id="stat-total">0</dd></div>
+        <div><dt>Victorias plenas</dt><dd id="stat-full">0</dd></div>
+        <div><dt>Victorias amargas</dt><dd id="stat-bitter">0</dd></div>
+        <div><dt>Tigres creados</dt><dd id="stat-tiger">0</dd></div>
+      </dl>
+      <div class="boards">
+        <article class="won">
+          <h3>Frenaron el rumor</h3>
+          <ol id="winners" class="board">
+            <li class="muted">Todavía nadie. Puedes ser la primera persona.</li>
+          </ol>
+        </article>
+        <article class="lost">
+          <h3>Se los comió el tigre</h3>
+          <ul id="eaten" class="board">
+            <li class="muted">Todavía nadie.</li>
+          </ul>
+        </article>
+      </div>
+      <details>
+        <summary>Últimas partidas</summary>
+        <ul id="recent-matches" class="recent-list">
+          <li class="muted">Sin registros aún.</li>
+        </ul>
+      </details>
+      <p id="stats-status" class="muted">Consultando servidor...</p>
     </section>
   </main>
 
   <footer>
-    <p>Chenghu · Proyecto de Computación Gráfica · PyGame-ce + ModernGL + FastAPI</p>
+    <p>Proyecto de Computación Gráfica de Martin Centeno y Piero Castillo.
+      <a href="https://github.com/martine0161/Chenghu">Código en GitHub</a></p>
   </footer>
   <script src="app.js"></script>
 </body>

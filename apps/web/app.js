@@ -103,3 +103,6 @@ loadRumorStats();
 setInterval(() => {
   if (!document.hidden) loadRumorStats();
 }, 30000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) loadRumorStats();
+});
