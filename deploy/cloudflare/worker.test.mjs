@@ -87,3 +87,68 @@ test("unknown API routes are 404 and everything else is the web page", async () 
   assert.equal(await (await call(e, "/")).text(), "page");
   assert.deepEqual(await (await call(e, "/health")).json(), { status: "ok" });
 });
+
+const adminEnv = () => ({ ...env(), ADMIN_PASSWORD: "tigre-secreto" });
+const basic = (password) => ({ Authorization: `Basic ${btoa(`admin:${password}`)}` });
+const remove = (e, id, headers) =>
+  call(e, "/admin/delete", {
+    method: "POST",
+    headers: { ...basic("tigre-secreto"), Origin: "https://x.test", ...headers },
+    body: new URLSearchParams({ id: String(id) }),
+  });
+
+test("the admin panel needs the password", async () => {
+  const e = adminEnv();
+  for (const headers of [{}, basic("wrong"), { Authorization: "Basic %%%" }]) {
+    const res = await call(e, "/admin", { headers });
+    assert.equal(res.status, 401);
+    assert.match(res.headers.get("WWW-Authenticate"), /^Basic/);
+  }
+  assert.equal((await call(e, "/admin", { headers: basic("tigre-secreto") })).status, 200);
+});
+
+test("without a configured password the panel stays closed", async () => {
+  assert.equal((await call(env(), "/admin", { headers: basic("") })).status, 401);
+});
+
+test("the panel lists every result and escapes player names", async () => {
+  const e = adminEnv();
+  await post(e, { ...match, player_alias: "<script>x</script>" });
+  await post(e, match);
+  const html = await (await call(e, "/admin", { headers: basic("tigre-secreto") })).text();
+  assert.ok(html.includes("Ana"));
+  assert.ok(html.includes("&lt;script&gt;x&lt;/script&gt;"));
+  assert.ok(!html.includes("<script>x"));
+});
+
+test("the admin can delete a fake result, but another site cannot", async () => {
+  const e = adminEnv();
+  await post(e, match);
+  assert.equal((await remove(e, 1, { Origin: "https://evil.test" })).status, 403);
+  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 1);
+  assert.equal((await remove(e, 1)).status, 303);
+  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 0);
+});
+
+test("results download as a spreadsheet that cannot run formulas", async () => {
+  const e = adminEnv();
+  await post(e, { ...match, player_alias: '=1+1,"x"' });
+  const res = await call(e, "/admin/results.csv", { headers: basic("tigre-secreto") });
+  assert.match(res.headers.get("Content-Type"), /text\/csv/);
+  assert.ok((await res.text()).includes(`"'=1+1,""x"""`));
+});
+
+test("many viewers share one database read", async () => {
+  const e = env();
+  await post(e, match);
+  let reads = 0;
+  const { prepare } = e.DB;
+  e.DB.prepare = (sql) => {
+    reads += 1;
+    return prepare(sql);
+  };
+  for (let i = 0; i < 20; i++) await call(e, "/api/stats");
+  assert.equal(reads, 1);
+  await post(e, match);
+  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 2);
+});
