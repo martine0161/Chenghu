@@ -112,6 +112,10 @@ async function run() {
   const recentText = await page.locator("#recent-matches").textContent();
   assert.ok(recentText?.includes("Martin"), `Expected Martin in recent matches, got: ${recentText}`);
   assert.ok(recentText?.includes("Victoria Plena"), `Expected Victoria Plena, got: ${recentText}`);
+  const winners = await page.locator("#winners").textContent();
+  assert.ok(winners?.includes("Martin") && winners.includes("3:05"), `Winners: ${winners}`);
+  const eaten = await page.locator("#eaten").textContent();
+  assert.ok(eaten?.includes("Todavía nadie"), `Eaten: ${eaten}`);
   assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join("; ")}`);
   assert.deepEqual(failedRequests, [], `Failed requests: ${failedRequests.join("; ")}`);
 

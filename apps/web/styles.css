@@ -110,6 +110,25 @@ main {
   font-size: 0.9rem;
 }
 
+.steps { padding-left: 1.2rem; display: grid; gap: 0.45rem; color: var(--muted); margin-bottom: 1.2rem; }
+.btn { display: inline-block; }
+
+.board { list-style-position: inside; display: grid; gap: 0.4rem; }
+.card ul.board, .card ol.board { padding-left: 0; }
+.board li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.board li strong { overflow-wrap: anywhere; min-width: 0; }
+.board li span { color: var(--muted); white-space: nowrap; font-size: 0.9rem; }
+#winners { counter-reset: place; }
+#winners li:not(.muted) strong::before { counter-increment: place; content: counter(place) ". "; color: var(--amber); }
+.card h2.danger-title { color: var(--crimson); }
+
 footer {
   text-align: center;
   padding: 2rem 1rem;
