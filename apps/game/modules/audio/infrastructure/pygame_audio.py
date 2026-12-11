@@ -207,7 +207,7 @@ class PygameAudioAdapter(AudioPort):
         channel.play(self._ambience, loops=-1, fade_ms=1500)
         if self._rain is not None:
             rain_ch = pygame.mixer.Channel(RAIN_CHANNEL)
-            rain_ch.set_volume(0.22)
+            rain_ch.set_volume(0.07)  # barely there, under the market and the voices
             rain_ch.play(self._rain, loops=-1, fade_ms=1800)
 
     def set_tension(self, voices: int) -> None:

@@ -177,8 +177,11 @@ first seconds and gentle once the text is up
   every ending is spoken in Spanish, with a different voice per witness and
   subtitles on screen. One voice plays at a time; the ending waits for the last
   line to finish. `scripts/generate_voices.py` records the lines from the script.
-- Everything else is synthesized: market ambience, rain, footsteps, effects and a
-  heartbeat that starts at 2 voices and speeds up during the chase.
+- Everything else is synthesized: market ambience, a very quiet rain, footsteps,
+  effects and a heartbeat that starts at 2 voices and speeds up during the chase.
+- A light drizzle falls around the player and clears when the truth wins.
+- A wooden sign over each witness names the place, using the same name as the guide.
+- While a proof is open, the neighbours walk out of the line of sight to it.
 - If the tiger catches the player, it screams over a red flash and the ambience
   fades out; the narrator waits for the scream to end.
 

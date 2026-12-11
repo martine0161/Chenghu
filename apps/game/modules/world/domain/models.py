@@ -9,6 +9,7 @@ from enum import StrEnum
 from .crowd import (
     Townsperson,
     default_townsfolk,
+    make_way,
     nearest_townsperson,
     speak,
     step_townsfolk,
@@ -17,6 +18,8 @@ from .geometry import Vec3
 from .viewpoint import angle_match, view_pitch, view_yaw
 
 BODY_DISTANCE = 0.8
+# Farther than this from a picture, the player is not looking at it.
+PUZZLE_RANGE = 9.0
 TIGER_WINDUP_SEC = 1.5
 # The roar opens on the tiger; this much of it is spent turning the player to the exit.
 TURN_TO_GATE_SEC = 0.7
@@ -318,7 +321,7 @@ class WorldState:
         for person in self.townsfolk:
             person.yield_to(self.player.pos, BODY_DISTANCE)
 
-    def step_crowd(self, dt: float, voices: int) -> None:
+    def step_crowd(self, dt: float, voices: int, open_proof: str | None = None) -> None:
         step_townsfolk(
             self.townsfolk,
             dt,
@@ -327,6 +330,19 @@ class WorldState:
             tiger_pos=self.tiger.pos if self.tiger.active else None,
             obstacles=self.obstacles(),
         )
+        if dt > 0 and not self.tiger.active:
+            self._clear_the_view(dt, open_proof)
+
+    def _clear_the_view(self, dt: float, open_proof: str | None) -> None:
+        """Nobody walks between the picture and whoever is looking at it."""
+        for layout in self.layouts:
+            if layout.sector_id != open_proof:
+                continue
+            target = layout.view_target
+            make_way(self.townsfolk, layout.view_pos, target, dt)
+            # The player is still looking for the spot: keep their own view clear too.
+            if self.player.pos.distance_xz(target) <= PUZZLE_RANGE:
+                make_way(self.townsfolk, self.player.pos, target, dt)
 
     def obstacles(self) -> list[tuple[float, float, float]]:
         """(x, z, radius) of everything the townsfolk must walk around."""
