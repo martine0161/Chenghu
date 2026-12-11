@@ -15,6 +15,9 @@ STREET_HALF_X = 8.8
 STREET_MIN_Z, STREET_MAX_Z = -25.0, 23.0
 # Two people never stand closer than this.
 PERSONAL_SPACE = 0.9
+# While a proof is open, nobody stays this close to the line of sight.
+SIGHT_HALF_WIDTH = 1.8
+MAKE_WAY_SPEED = 4.0
 
 # What people say, indexed by how many voices the rumor already has.
 LINES: dict[int, tuple[str, ...]] = {
@@ -187,6 +190,28 @@ def _keep_apart(people: list[Townsperson], obstacles: list[tuple[float, float, f
             for x, z, radius in obstacles:
                 if math.hypot(person.pos.x - x, person.pos.z - z) < radius:
                     person.slide_around(x, z, radius)
+
+
+def make_way(people: list[Townsperson], start: Vec3, end: Vec3, dt: float) -> None:
+    """Walk out of the line between ``start`` and ``end``, and stay out."""
+    dx, dz = end.x - start.x, end.z - start.z
+    length_sq = dx * dx + dz * dz
+    if length_sq < 1e-6:
+        return
+    for person in people:
+        t = ((person.pos.x - start.x) * dx + (person.pos.z - start.z) * dz) / length_sq
+        t = max(0.0, min(1.0, t))
+        near = Vec3(start.x + dx * t, 0.0, start.z + dz * t)
+        gap = person.pos.distance_xz(near)
+        if gap >= SIGHT_HALF_WIDTH:
+            continue
+        if gap > 1e-6:
+            ox, oz = (person.pos.x - near.x) / gap, (person.pos.z - near.z) / gap
+        else:
+            side = 1.0 if person.ident % 2 else -1.0
+            ox, oz = -dz * side / math.sqrt(length_sq), dx * side / math.sqrt(length_sq)
+        step = min(MAKE_WAY_SPEED * dt, SIGHT_HALF_WIDTH - gap)
+        person.advance(ox, oz, step / dt, dt)
 
 
 def nearest_townsperson(people: list[Townsperson], pos: Vec3) -> Townsperson | None:

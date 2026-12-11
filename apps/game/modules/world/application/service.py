@@ -71,8 +71,8 @@ class WorldService:
     ) -> InteractableTarget | None:
         return self._state.nearest_interactable(sector_states, only)
 
-    def step_crowd(self, dt: float, voices: int) -> None:
-        self._state.step_crowd(dt, voices)
+    def step_crowd(self, dt: float, voices: int, open_proof: str | None = None) -> None:
+        self._state.step_crowd(dt, voices, open_proof)
 
     def has_townsperson_nearby(self) -> bool:
         return self._state.nearby_townsperson() is not None

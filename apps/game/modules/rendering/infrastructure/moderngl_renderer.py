@@ -40,6 +40,7 @@ from .hud_panels import (
 )
 from .illusion import Illusion, Shard, build_illusion, scatter, transition, viewing_basis
 from .objective import next_objective
+from .rain import BOX, RAIN_FRAG, RAIN_VERT, STREAK, rain_vertices
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .screen import fit_viewport
 from .shaders import (
@@ -49,6 +50,7 @@ from .shaders import (
     SHADOW_FRAG,
     SHADOW_VERT,
 )
+from .signs import BOARD_HEIGHT, BOARD_WIDTH, Sign, paint_sign, place_signs
 from .sky import SKY_FRAG, SKY_VERT
 from .text import fit_text, wrap_text
 from .views import HudView, TownspersonView, ViewpointView
@@ -315,6 +317,13 @@ class ModernGLStoryRenderer:
             vertex_shader=PARTICLE_VERT, fragment_shader=PARTICLE_FRAG
         )
         self._post_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=POST_FRAG)
+        self._rain_prog = self.ctx.program(vertex_shader=RAIN_VERT, fragment_shader=RAIN_FRAG)
+        self._rain_vao = self.ctx.vertex_array(
+            self._rain_prog,
+            [(self.ctx.buffer(rain_vertices().tobytes()), "3f 1f", "in_seed", "in_tail")],
+        )
+        self._sign_textures: dict[str, moderngl.Texture] = {}
+        self._sign_quad: _Mesh | None = None
         self._hud_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=HUD_FRAG)
 
         self._sky_prog = self.ctx.program(vertex_shader=SKY_VERT, fragment_shader=SKY_FRAG)
@@ -791,6 +800,51 @@ class ModernGLStoryRenderer:
         self._scene_prog["u_emissive"].value = shard.glow * (1.0 - 0.55 * apart)
         self._emit(mesh, m)
 
+    def _draw_rain(
+        self, proj: glm.mat4, view: glm.mat4, eye: tuple[float, float, float], ticks_s: float
+    ) -> None:
+        prog = self._rain_prog
+        prog["u_proj"].write(_mat4_bytes(proj))
+        prog["u_view"].write(_mat4_bytes(view))
+        prog["u_cam"].value = eye
+        prog["u_box"].value = BOX
+        prog["u_streak"].value = STREAK
+        prog["u_time"].value = ticks_s
+        self._rain_vao.render(moderngl.LINES)
+
+    def _sign_texture(self, text: str) -> moderngl.Texture:
+        if text not in self._sign_textures:
+            surface = paint_sign(text, self._font_lg)
+            tex = self.ctx.texture(surface.get_size(), 4, pygame.image.tobytes(surface, "RGBA", True))
+            self._configure_texture(tex, repeat=False)
+            self._sign_textures[text] = tex
+        return self._sign_textures[text]
+
+    def _draw_sign(self, sign: Sign) -> None:
+        """A post, a wooden back and the painted name on both faces."""
+        top = sign.bottom + BOARD_HEIGHT
+        centre = sign.bottom + BOARD_HEIGHT * 0.5
+        wood = (0.28, 0.17, 0.10, 1.0)
+        self._draw_box(sign.post_x, (top + 0.2) * 0.5, sign.z, 0.16, top + 0.2, 0.16, wood)
+        self._draw_box((sign.x + sign.post_x) * 0.5, top + 0.1, sign.z, abs(sign.post_x - sign.x) * 2, 0.1, 0.1, wood)
+        self._draw_box(sign.x, centre, sign.z, BOARD_WIDTH + 0.12, BOARD_HEIGHT + 0.12, 0.08, wood)
+        if self._sign_quad is None:
+            w, h = BOARD_WIDTH * 0.5, BOARD_HEIGHT * 0.5
+            corners = ((-w, -h, 0, 0), (w, -h, 1, 0), (w, h, 1, 1), (-w, -h, 0, 0), (w, h, 1, 1), (-w, h, 0, 1))
+            self._sign_quad = self._upload_raw_verts(
+                np.asarray([(x, y, 0.0, 0.0, 0.0, 1.0, u, v) for x, y, u, v in corners], dtype=np.float32)
+            )
+        self._scene_prog["u_base_color"].value = (1.0, 1.0, 1.0, 1.0)
+        self._scene_prog["u_emissive"].value = 0.35
+        self._scene_prog["u_rim_power"].value = 0.0
+        self._scene_prog["u_uv_scale"].value = 1.0
+        self._sign_texture(sign.text).use(0)
+        self._scene_prog["u_has_tex"].value = 1
+        for turn in (0.0, math.pi):
+            m = glm.translate(glm.mat4(1.0), glm.vec3(sign.x, centre, sign.z))
+            m = glm.rotate(m, turn, glm.vec3(0, 1, 0))
+            self._emit(self._sign_quad, glm.translate(m, glm.vec3(0.0, 0.0, 0.05)))
+
     def _draw_exit_gate(self, gate_pos: tuple[float, float, float], swing: float) -> None:
         """Green frame that marks the exit, and the two wooden doors behind it."""
         gx, _, gz = gate_pos
@@ -1031,6 +1085,10 @@ class ModernGLStoryRenderer:
 
             self._draw_exit_gate(gate_pos, swing)
 
+            witnesses = [(layout[0], (layout[4][0], layout[4][2])) for layout in layouts]
+            for sign in place_signs(witnesses, SECTOR_LABELS_ES):
+                self._draw_sign(sign)
+
             # Friend character (real textured .glb!)
             if shot is not None and shot.walker is not None:
                 wx, wz = shot.walker
@@ -1186,6 +1244,9 @@ class ModernGLStoryRenderer:
             p_col = (0.35, 0.92, 1.0)
         self._particle_prog["u_color"].value = p_col
         self._particle_vao.render(moderngl.POINTS)
+        # It drizzles all night, and clears when the truth wins.
+        if outcome not in ("victory_full", "victory_bitter"):
+            self._draw_rain(proj, view, player_pos, ticks_s)
         target.depth_mask = True
 
         if settings.msaa:

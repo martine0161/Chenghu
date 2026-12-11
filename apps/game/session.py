@@ -274,7 +274,11 @@ class GameSession:
             GameOutcome.IN_PROGRESS,
             GameOutcome.CLIMAX_CHASE,
         ):
-            self._world.step_crowd(dt, snap.belief_voices)
+            open_proof = next(
+                (sid.value for sid, s in snap.sectors.items() if s.state.value == "clue_found"),
+                None,
+            )
+            self._world.step_crowd(dt, snap.belief_voices, open_proof)
 
         if snap.outcome == GameOutcome.AWAKENING:
             self._world.step_awakening(dt)
