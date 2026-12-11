@@ -26,6 +26,39 @@ FLAME = Material((1.0, 0.75, 0.30), emissive=1.3)
 
 Batches = list[tuple[Material, np.ndarray]]
 
+# How every object stands in the street: bigger than authored, turned to the middle.
+PROP_SCALE = 1.2
+PROP_TURN = 0.35
+# Front corners of the hanging cloth: top left, top right, bottom right, bottom left.
+CLOTH_CORNERS = ((-0.23, 1.24, 0.205), (0.23, 1.24, 0.205), (0.16, 0.40, 0.205), (-0.16, 0.40, 0.205))
+# Middle of each of the four paw prints.
+PAW_PRINTS = tuple(((step % 2) * 0.34 - 0.17, 0.02, 0.68 - step * 0.45) for step in range(4))
+# (height where it leaves the trunk, length, tilt) of the four twisted fingers.
+BRANCHES = ((1.15, 0.85, 0.55), (1.40, 0.70, 0.28), (1.60, 0.60, -0.05), (0.92, 0.65, 0.80))
+# Their tips, from the one pointing highest to the lowest.
+BRANCH_TIPS = tuple(
+    sorted(
+        (
+            (0.20 - math.cos(roll) * length, y + math.sin(roll) * length, i * 0.03)
+            for i, (y, length, roll) in enumerate(BRANCHES)
+        ),
+        key=lambda tip: -tip[1],
+    )
+)
+
+
+def prop_to_world(
+    point: tuple[float, float, float], clue: tuple[float, float]
+) -> tuple[float, float, float]:
+    """Where a point of an object ends up once it stands at `clue` (x, z)."""
+    turn = PROP_TURN if clue[0] < 0 else -PROP_TURN
+    x, y, z = (axis * PROP_SCALE for axis in point)
+    return (
+        clue[0] + x * math.cos(turn) + z * math.sin(turn),
+        y,
+        clue[1] - x * math.sin(turn) + z * math.cos(turn),
+    )
+
 
 def _silk_on_nail() -> Batches:
     b = SceneryBuilder()
@@ -91,7 +124,7 @@ def _pine_branch() -> Batches:
     b.box(DARK_WOOD, (-0.45, 0.64, 0.0), (0.34, 0.07, 0.34))
     b.box(BARK, (0.30, 0.80, 0.0), (0.12, 1.65, 0.12), roll=0.12)
     # Twisted fingers of the branch: the "claws" seen on the wall.
-    for i, (y, length, roll) in enumerate(((1.15, 0.85, 0.55), (1.40, 0.70, 0.28), (1.60, 0.60, -0.05), (0.92, 0.65, 0.80))):
+    for i, (y, length, roll) in enumerate(BRANCHES):
         x = 0.20 - math.cos(roll) * length * 0.5
         b.box(BARK, (x, y + math.sin(roll) * length * 0.5, i * 0.03), (length, 0.07, 0.07), roll=-roll)
         tip_x = 0.20 - math.cos(roll) * length

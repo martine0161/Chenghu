@@ -7,6 +7,7 @@ from modules.rumor.public import GameOutcome
 from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 
 def test_session_awakening_transitions_to_in_progress_on_interact() -> None:
@@ -87,6 +88,7 @@ def _open_first_dialogue(session: GameSession) -> None:
     clue = session.snapshots()[1].layouts[0].clue_pos
     session._world.teleport_player(Vec3(clue.x, 1.7, clue.z))
     session.interact()
+    skip_angle_hunt(session)
     session._world.teleport_player(Vec3(witness.x, 1.7, witness.z + 1.0))
     session.interact()
 

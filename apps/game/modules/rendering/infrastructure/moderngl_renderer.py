@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import moderngl
@@ -20,23 +20,25 @@ from .city_gate import (
     DOOR_WIDTH,
     GATE_Z,
     door_swing,
-    escape_glide,
 )
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
 from .clue_art import draw_clue_card
-from .clue_props import build_clue_props
+from .clue_props import PROP_SCALE, PROP_TURN, build_clue_props
 from .costumes import COSTUMES, SHAPES, lathe_vertices
 from .effects import GraphicsSettings, ending_fade
+from .ending_scene import ENDED, ending_shot
 from .glb_loader import load_glb_parts
 from .hud_panels import (
     PROVERB,
     Fonts,
+    draw_angle_meter,
     draw_chase,
     draw_flash,
     draw_interrogation,
     draw_rules_card,
     ending_copy,
 )
+from .illusion import Illusion, Shard, build_illusion, scatter, transition, viewing_basis
 from .objective import next_objective
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .screen import fit_viewport
@@ -49,7 +51,7 @@ from .shaders import (
 )
 from .sky import SKY_FRAG, SKY_VERT
 from .text import fit_text, wrap_text
-from .views import HudView, TownspersonView
+from .views import HudView, TownspersonView, ViewpointView
 
 ASSETS_DIR = Path(__file__).resolve().parents[3] / "assets"
 GLB_DIR = ASSETS_DIR / "models" / "glb"
@@ -477,6 +479,7 @@ class ModernGLStoryRenderer:
         self._hud_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
 
         self._title_art = self._load_ui_image(IMG_DIR / "title_bg.png", (width, height))
+        self._illusions: dict[str, tuple[Illusion, tuple[list[_Mesh], list[_Mesh]]]] = {}
         self._portraits: dict[str, pygame.Surface | None] = {
             "friend": self._load_ui_image(PORTRAIT_DIR / "portrait_friend.png", (170, 170)),
             "prejudice": self._load_ui_image(PORTRAIT_DIR / "witness_prejudice.png", (170, 170)),
@@ -694,6 +697,100 @@ class ModernGLStoryRenderer:
             self._scene_prog["u_has_tex"].value = 0
         self._emit(self._unit_box, m)
 
+    def _draw_illusions(
+        self,
+        sector_states: dict[str, str],
+        player_pos: tuple[float, float, float],
+        ticks_s: float,
+    ) -> None:
+        """The pieces over the examined proof nearest to the player."""
+        open_proofs = [
+            v for v in self._hud.viewpoints if sector_states.get(v.sector_id) == "clue_found"
+        ]
+        if not open_proofs:
+            return
+        reveal, hunt = self._hud.reveal, self._hud.hunt
+        wanted = reveal[0] if reveal else hunt.sector_id if hunt else None
+        # One picture at a time: two would overlap down the street, and cost frames.
+        proof = next(
+            (v for v in open_proofs if v.sector_id == wanted),
+            min(
+                open_proofs,
+                key=lambda v: math.hypot(v.spot[0] - player_pos[0], v.spot[1] - player_pos[2]),
+            ),
+        )
+        morph = 0.0
+        if reveal and reveal[0] == proof.sector_id:
+            apart, morph = 0.0, reveal[1]
+        elif proof.sector_id in self._hud.solved:
+            apart, morph = scatter((player_pos[0], player_pos[2]), proof.spot), 1.0
+        else:
+            match = hunt.match if hunt and hunt.sector_id == proof.sector_id else 0.0
+            # Never quite whole until it locks.
+            apart = 0.0 if match >= 1.0 else max(0.12, 1.0 - match)
+        if hunt and hunt.hint and hunt.sector_id == proof.sector_id:
+            self._draw_footprints(proof, 1.2 + 0.5 * math.sin(ticks_s * 4.0))
+        if self._shadow_pass:
+            return
+        if proof.sector_id not in self._illusions:
+            built = build_illusion(proof.sector_id, proof.spot, proof.target, proof.clue)
+            forward = viewing_basis(proof.spot, proof.target)[2]
+            self._illusions[proof.sector_id] = (
+                built,
+                tuple([self._shard_mesh(s, forward) for s in half] for half in (built.tiger, built.truth)),
+            )
+        built, meshes = self._illusions[proof.sector_id]
+        for is_truth, index, centre, size in transition(built, morph):
+            shard = (built.truth if is_truth else built.tiger)[index]
+            self._draw_shard(shard, meshes[is_truth][index], centre, size, apart, ticks_s, player_pos)
+
+    def _shard_mesh(self, shard: Shard, forward: tuple[float, float, float]) -> _Mesh:
+        normal = (-forward[0], -forward[1], -forward[2])
+        return self._upload_raw_verts(
+            np.asarray([(*corner, *normal, 0.0, 0.0) for corner in shard.corners], dtype=np.float32)
+        )
+
+    def _draw_footprints(self, proof: ViewpointView, glow: float) -> None:
+        """Where to stand, pointing at what to look at."""
+        x, z = proof.spot
+        heading = math.atan2(proof.target[0] - x, proof.target[2] - z)
+        base = glm.rotate(
+            glm.translate(glm.mat4(1.0), glm.vec3(x, 0.03, z)), heading, glm.vec3(0, 1, 0)
+        )
+        for side in (-0.22, 0.22):
+            for dx, dz, sx, sz in ((0.0, -0.05, 0.22, 0.40), (-0.07, 0.24, 0.08, 0.09), (0.07, 0.24, 0.08, 0.09)):
+                m = glm.translate(base, glm.vec3(side + dx, 0.0, dz))
+                m = glm.scale(m, glm.vec3(sx, 0.02, sz))
+                self._draw_box_matrix(m, (0.25, 0.95, 0.90, 1.0), emissive=glow)
+
+    def _draw_shard(
+        self,
+        shard: Shard,
+        mesh: _Mesh,
+        centre: tuple[float, float, float],
+        size: float,
+        apart: float,
+        ticks_s: float,
+        eye: tuple[float, float, float],
+    ) -> None:
+        """Flat and bright from the right angle; tumbling and dim from anywhere else."""
+        # A shard next to the camera would fill the screen: it shrinks out of the way.
+        room = max(0.0, min(1.0, (math.dist(eye, centre) - 0.8) / 1.2))
+        size *= room * (1.0 - 0.35 * apart)
+        if size <= 0.02:
+            return
+        m = glm.translate(glm.mat4(1.0), glm.vec3(*centre))
+        if apart > 0.0:
+            for angle, axis in zip(shard.tumble, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), strict=True):
+                wobble = angle * (1.3 + 0.25 * math.sin(ticks_s * 1.3 + angle * 7.0))
+                m = glm.rotate(m, wobble * apart, glm.vec3(*axis))
+        m = glm.scale(m, glm.vec3(size))
+        self._scene_prog["u_has_tex"].value = 0
+        self._scene_prog["u_rim_power"].value = 0.0
+        self._scene_prog["u_base_color"].value = (*shard.colour, 1.0)
+        self._scene_prog["u_emissive"].value = shard.glow * (1.0 - 0.55 * apart)
+        self._emit(mesh, m)
+
     def _draw_exit_gate(self, gate_pos: tuple[float, float, float], swing: float) -> None:
         """Green frame that marks the exit, and the two wooden doors behind it."""
         gx, _, gz = gate_pos
@@ -797,13 +894,19 @@ class ModernGLStoryRenderer:
             sun_col = (0.55, 0.64, 0.90)
             zenith, moon_col, stars = (0.012, 0.018, 0.065), (0.95, 0.95, 0.88), 1.0
 
-        if self._hud.escaped and outcome in ("victory_bitter", "defeat_caught"):
-            # Film the way out: through the open gate, looking at the road.
-            since = self._ending_since
-            elapsed = 0.0 if since is None else ticks_s - since
-            player_pos = escape_glide(player_pos, elapsed)
-            yaw_deg, pitch_deg, roll_deg = 0.0, 0.0, 0.0
+        since = self._ending_since
+        shot = ending_shot(outcome, self._hud.escaped, 0.0 if since is None else ticks_s - since)
         swing = door_swing(outcome, self._hud.gate_opens_in)
+        if shot is not None:
+            # The match is over: from here on the camera tells how it ended.
+            player_pos = shot.camera
+            yaw_deg, pitch_deg, roll_deg = shot.yaw_deg, shot.pitch_deg, shot.roll_deg
+            fear_vision = False
+            if shot.tiger is not None:
+                tiger_stage, tiger_pos = 3, shot.tiger
+                self._hud = replace(self._hud, pouncing=shot.roaring)
+            else:
+                tiger_stage, swing = 0, 1.0
 
         # Camera matrices (matches WorldState yaw/pitch/roll)
         proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 220.0)
@@ -851,6 +954,11 @@ class ModernGLStoryRenderer:
             for person in townsfolk
             if not tiger_is_real or math.hypot(person.x - tiger_pos[0], person.z - tiger_pos[2]) > 6.0
         ]
+        if shot is not None:
+            # Nor in front of the last scene.
+            bystanders = [
+                p for p in bystanders if math.hypot(p.x - player_pos[0], p.z - player_pos[2]) > 12.0
+            ]
 
         def draw_world() -> None:
             screen_markers.clear()
@@ -885,7 +993,11 @@ class ModernGLStoryRenderer:
                 )
 
             # Once the player explains the shadow, the wall is just a wall.
-            self._draw_claw_wall(ticks_s, shadow=sector_states.get("condemnation") != "debunked")
+            # The shadow holds still while it is a puzzle, so the pieces fit it.
+            shadow_state = sector_states.get("condemnation")
+            self._draw_claw_wall(
+                0.0 if shadow_state == "clue_found" else ticks_s, shadow=shadow_state != "debunked"
+            )
 
             # Guardian lions at the entrance
             if self._mesh_lion:
@@ -920,7 +1032,22 @@ class ModernGLStoryRenderer:
             self._draw_exit_gate(gate_pos, swing)
 
             # Friend character (real textured .glb!)
-            if not tiger_is_real:
+            if shot is not None and shot.walker is not None:
+                wx, wz = shot.walker
+                self._draw_character(
+                    wx,
+                    wz,
+                    face_pos=(wx, 0.0, wz + 1.0),
+                    mesh=self._mesh_villager,
+                    height=1.85,
+                    aura=AURA_RGB["friend"],
+                    fear_vision=False,
+                    ticks_s=ticks_s,
+                    walk=shot.stride,
+                    phase=ticks_s * 3.6,
+                )
+
+            if not tiger_is_real and shot is None:
                 self._draw_character(
                     friend_pos[0],
                     friend_pos[2],
@@ -939,7 +1066,11 @@ class ModernGLStoryRenderer:
             )
 
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
-            objective = next_objective([layout[0] for layout in layouts], sector_states)
+            objective = next_objective(
+                [layout[0] for layout in layouts], sector_states, self._hud.heard, self._hud.solved
+            )
+            if outcome == "in_progress":
+                self._draw_illusions(sector_states, player_pos, ticks_s)
             active_sector_id = objective[0] if objective else None
             if outcome == "awakening":
                 pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
@@ -966,13 +1097,19 @@ class ModernGLStoryRenderer:
                         fear_vision=fear_vision and st == "pending",
                         ticks_s=ticks_s,
                     )
-                if st == "pending" and is_active and outcome == "in_progress":
-                    for obj_pos, is_real in ((clue, True), (decoy, False)):
+                hunt = self._hud.hunt
+                # No label over the picture while it is coming together.
+                watching = self._hud.reveal is not None or (hunt is not None and hunt.match >= 0.6)
+                if st in ("pending", "clue_found") and is_active and outcome == "in_progress" and not watching:
+                    # An examined proof can be examined again; the decoy cannot.
+                    usable = ((clue, True), (decoy, False)) if st == "pending" else ((clue, True),)
+                    for obj_pos, is_real in usable:
                         if fear_vision or math.hypot(obj_pos[0] - player_pos[0], obj_pos[2] - player_pos[2]) < 7.0:
                             pt = self._project_to_screen(proj, view, (obj_pos[0], 1.45, obj_pos[2]))
                             if pt is not None:
-                                lbl = "[E] PISTA BRILLANTE" if (fear_vision and is_real) else "[E] EXAMINAR"
-                                col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
+                                shining = fear_vision and is_real and st == "pending"
+                                lbl = "[E] PISTA BRILLANTE" if shining else "[E] EXAMINAR"
+                                col = (80, 250, 235) if shining else (220, 215, 195)
                                 screen_markers.append((pt[0], pt[1], lbl, col))
 
                 if tiger_is_real:
@@ -1001,7 +1138,8 @@ class ModernGLStoryRenderer:
                         screen_markers.append((pt[0], pt[1], w_lbl, w_col))
 
             # Real 3D Bengal Tiger (3 stages of materialization!)
-            self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
+            if shot is None or shot.tiger is not None:
+                self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
 
         self._render_shadow_map(player_pos, draw_world)
         self._set_blobs(
@@ -1253,8 +1391,8 @@ class ModernGLStoryRenderer:
         glow = fear_vision and is_real
         # Turn each object towards the middle of the street.
         model = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
-        model = glm.rotate(model, 0.35 if cx < 0 else -0.35, glm.vec3(0, 1, 0))
-        model = glm.scale(model, glm.vec3(1.2, 1.2, 1.2))
+        model = glm.rotate(model, PROP_TURN if cx < 0 else -PROP_TURN, glm.vec3(0, 1, 0))
+        model = glm.scale(model, glm.vec3(PROP_SCALE))
         textures = {"wall": self._tex_wall, "wood": self._tex_wood, "street": self._tex_street}
         self._scene_prog["u_uv_scale"].value = 1.0
         self._scene_prog["u_rim_color"].value = (0.2, 1.0, 0.95)
@@ -1501,7 +1639,7 @@ class ModernGLStoryRenderer:
         if not started:
             self._draw_title_screen(cx, cy)
         else:
-            if active_dialogue_sector is None and not self._paused:
+            if active_dialogue_sector is None and not self._paused and outcome not in ENDED:
                 for mx, my, mlbl, mcol in screen_markers:
                     ms = self._font_xs.render(mlbl, True, mcol)
                     pad_w, pad_h = ms.get_width() + 16, ms.get_height() + 8
@@ -1513,10 +1651,13 @@ class ModernGLStoryRenderer:
                     top = max(92, int(my - pad_h * 0.5))
                     self._hud_surface.blit(pill, (int(mx - pad_w * 0.5), top))
 
-            self._draw_top_bar(
-                belief_voices, remaining_sec, debunked_count, total_sectors, fear_vision
-            )
-            self._draw_compass(outcome, player_pos, yaw_deg, sector_states, layouts, friend_pos, gate_pos)
+            # Once it is over there is nothing left to steer: just the scene and the verdict.
+            ended = outcome in ENDED
+            if not ended:
+                self._draw_top_bar(
+                    belief_voices, remaining_sec, debunked_count, total_sectors, fear_vision
+                )
+                self._draw_compass(outcome, player_pos, yaw_deg, sector_states, layouts, friend_pos, gate_pos)
             if self.debug_mode:
                 dbg = (
                     f"DEBUG [F3] | P:({player_pos[0]:.1f},{player_pos[1]:.2f},{player_pos[2]:.1f})"
@@ -1526,7 +1667,8 @@ class ModernGLStoryRenderer:
 
             # Reactive crosshair
             ring_col = (90, 245, 220, 230) if has_nearby_target else (255, 255, 255, 175)
-            pygame.draw.circle(self._hud_surface, ring_col, (cx, cy), 6 if has_nearby_target else 3, 2)
+            if not ended:
+                pygame.draw.circle(self._hud_surface, ring_col, (cx, cy), 6 if has_nearby_target else 3, 2)
 
             panel = self._hud
             if self._paused:
@@ -1546,14 +1688,22 @@ class ModernGLStoryRenderer:
                 self._draw_dialogue_card("friend", prompt_lines, (70, 215, 235))
             elif any(prompt_lines):
                 self._draw_bottom_banner([line for line in prompt_lines if line])
+            if panel.hunt is not None and not self._paused and panel.clue_card is None:
+                draw_angle_meter(self._hud_surface, self._font_sm, panel.hunt.match, panel.hunt.hold)
             if panel.clue_card is not None and not self._paused:
                 draw_clue_card(
                     self._hud_surface, self._font_md, self._font_sm, panel.clue_card, panel.clue_card_text
                 )
             if panel.flash_kind is not None:
-                draw_flash(self._hud_surface, self._fonts(), panel.flash_kind, panel.flash_strength)
+                draw_flash(
+                    self._hud_surface,
+                    self._fonts(),
+                    panel.flash_kind,
+                    panel.flash_strength,
+                    left=self._total - self._debunked,
+                )
 
-            if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
+            if ended:
                 now = pygame.time.get_ticks() * 0.001
                 if self._ending_since is None:
                     self._ending_since = now
@@ -1701,15 +1851,32 @@ class ModernGLStoryRenderer:
         elif outcome == "climax_chase":
             target_label, target_pos = "PORTÓN VERDE", gate_pos
         elif outcome == "in_progress":
-            objective = next_objective([layout[0] for layout in layouts], sector_states)
+            objective = next_objective(
+                [layout[0] for layout in layouts], sector_states, self._hud.heard, self._hud.solved
+            )
             for sid, _, clue, _, witness in layouts:
                 if objective is None or sid != objective[0]:
                     continue
                 es_name = SECTOR_LABELS_ES.get(sid, sid.upper())
-                if objective[1] == "clue":
-                    target_label, target_pos = f"Paso 1 de 2: busca la prueba en {es_name}", clue
+                if objective[1] == "listen":
+                    target_label, target_pos = f"Paso 1 de 4: escucha al testigo de {es_name}", witness
+                elif objective[1] == "clue":
+                    target_label, target_pos = f"Paso 2 de 4: busca la prueba en {es_name}", clue
+                elif objective[1] == "angle":
+                    # Points at the proof; only the hint gives the spot away.
+                    spot = clue
+                    if self._hud.hunt and self._hud.hunt.hint:
+                        spot = next(
+                            (
+                                (v.spot[0], 0.0, v.spot[1])
+                                for v in self._hud.viewpoints
+                                if v.sector_id == sid
+                            ),
+                            clue,
+                        )
+                    target_label, target_pos = "Paso 3 de 4: encuentra el ángulo", spot
                 else:
-                    target_label, target_pos = f"Paso 2 de 2: interroga al testigo de {es_name}", witness
+                    target_label, target_pos = f"Paso 4 de 4: desmiente al testigo de {es_name}", witness
         if target_label is None or target_pos is None:
             return
         dx, dz = target_pos[0] - player_pos[0], target_pos[2] - player_pos[2]
@@ -1769,9 +1936,6 @@ class ModernGLStoryRenderer:
     def _draw_ending_screen(self, cx: int, cy: int, outcome: str, opacity: float) -> None:
         if opacity <= 0.0:
             return
-        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-        overlay.fill((8, 9, 16, int(225 * opacity)))
-        self._hud_surface.blit(overlay, (0, 0))
         title, lesson, color = ending_copy(outcome, self._voices)
         room = self.width - 80
         ts = fit_text(self._font_lg, title, color, room)
@@ -1798,6 +1962,16 @@ class ModernGLStoryRenderer:
         for part in wrap_text(self._font_xs, self._hud.ending_story, min(room, 980)):
             rows.append((self._font_xs.render(part, True, (228, 214, 180)), story_y))
             story_y += 22
+        # The scene keeps playing behind: only the text gets a dark backing.
+        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        overlay.fill((8, 9, 16, int(35 * opacity)))
+        self._hud_surface.blit(overlay, (0, 0))
+        widest = max(surface.get_width() for surface, _ in rows)
+        top = min(row_y for _, row_y in rows) - 24
+        bottom = max(row_y + surface.get_height() for surface, row_y in rows) + 20
+        backing = pygame.Surface((min(widest + 64, self.width - 16), bottom - top), pygame.SRCALPHA)
+        pygame.draw.rect(backing, (8, 9, 16, int(140 * opacity)), backing.get_rect(), border_radius=18)
+        self._hud_surface.blit(backing, ((self.width - backing.get_width()) // 2, top))
         for surface, row_y in rows:
             surface.set_alpha(int(255 * opacity))
             self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, row_y))

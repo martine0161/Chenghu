@@ -6,6 +6,7 @@ from modules.rumor.public import INTERROGATIONS, SILENCE_REACTION, SectorId, voi
 from modules.world.public import Vec3
 from session import QUESTION_SEC, GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 AUDIO_DIR = Path(__file__).resolve().parents[2] / "assets" / "audio"
 
@@ -31,6 +32,7 @@ def _interrogate_first_witness() -> tuple[GameSession, FakeClock, RecordingAudio
     clock, audio = FakeClock(), RecordingAudio()
     session = GameSession(clock=clock, audio=audio, skip_awakening=True)
     layout = session.snapshots()[1].layouts[0]
+    skip_angle_hunt(session)
     for spot in (layout.clue_pos, layout.witness_pos):
         session._world.teleport_player(Vec3(spot.x, 1.7, spot.z))
         session.interact()

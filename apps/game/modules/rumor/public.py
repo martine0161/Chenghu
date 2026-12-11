@@ -15,12 +15,16 @@ from .domain.interrogation import (
 )
 from .domain.models import GameOutcome, SectorId, SectorInfo, SectorState
 from .domain.narration import ENDING_NARRATIONS, ending_story
+from .domain.thoughts import SEEING, TRUTH, WONDERING, decoy_thought, spoken_lines
 
 __all__ = [
     "ENDING_NARRATIONS",
     "INTERROGATIONS",
+    "SEEING",
     "SILENCE_REACTION",
     "STEP_HINTS",
+    "TRUTH",
+    "WONDERING",
     "Answer",
     "BeliefEscalated",
     "GameOutcome",
@@ -35,7 +39,9 @@ __all__ = [
     "SectorState",
     "TigerMaterialized",
     "VoiceLine",
+    "decoy_thought",
     "ending_story",
     "reply_cue",
+    "spoken_lines",
     "voice_lines",
 ]

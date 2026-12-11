@@ -3,6 +3,7 @@
 from modules.world.public import Vec3
 from session import BANNER_SEC, CLUE_CARD_SEC, GameSession
 from shared.clock import FakeClock
+from shared.testing import skip_angle_hunt
 
 
 def _session() -> tuple[GameSession, FakeClock]:
@@ -43,6 +44,7 @@ def test_examining_a_proof_shows_its_picture_for_a_while() -> None:
 def test_the_picture_gets_out_of_the_way_of_the_questions() -> None:
     session, _ = _session()
     _examine_first_clue(session)
+    skip_angle_hunt(session)
 
     witness = session.snapshots()[1].layouts[0].witness_pos
     session._world.teleport_player(Vec3(witness.x, 1.7, witness.z + 1.0))

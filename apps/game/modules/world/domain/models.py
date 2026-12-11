@@ -14,6 +14,7 @@ from .crowd import (
     step_townsfolk,
 )
 from .geometry import Vec3
+from .viewpoint import angle_match, view_pitch, view_yaw
 
 BODY_DISTANCE = 0.8
 TIGER_WINDUP_SEC = 1.5
@@ -39,6 +40,17 @@ STAMINA_SPRINT_SEC = 3.0
 STAMINA_RECHARGE_SEC = 4.0
 STAMINA_RECOVERED = 0.35
 GATE_HALF_WIDTH = 3.5
+
+
+# Barrels, the cart, the guardian lions and the garland poles: (x, z, radius).
+BARRELS = ((5.1, 8.2), (-4.9, -4.5), (4.8, -10.0), (-5.2, -16.8), (5.0, -17.5))
+STREET_FURNITURE: tuple[tuple[float, float, float], ...] = (
+    *((x, z, 0.8) for x, z in BARRELS),
+    (-5.0, 7.6, 1.5),
+    (-3.5, 16.0, 1.0),
+    (3.5, 16.0, 1.0),
+    *((x, z, 0.45) for x in (-5.4, 5.4) for z in (11.0, 3.0, -4.5, -11.0, -18.0, -22.5)),
+)
 
 
 class TargetKind(StrEnum):
@@ -72,35 +84,56 @@ class SectorLayout:
     clue_pos: Vec3
     decoy_pos: Vec3
     witness_pos: Vec3
+    # Where to stand so the proof makes sense, and the point to look at (y = height).
+    view_pos: Vec3
+    view_target: Vec3
+
+    @property
+    def view_yaw_deg(self) -> float:
+        return view_yaw((self.view_pos.x, self.view_pos.z), (self.view_target.x, self.view_target.z))
+
+    @property
+    def view_pitch_deg(self) -> float:
+        return view_pitch(
+            (self.view_pos.x, self.view_pos.z),
+            (self.view_target.x, self.view_target.z),
+            self.view_target.y,
+        )
 
 
 def default_sector_layouts() -> list[SectorLayout]:
     """Prejudice -> Gossip -> Condemnation down the street, in a zigzag.
 
-    Each witness stands at one side, across from their proof, so the player has to
-    look around instead of walking a straight line.
+    Walking from the entrance the player meets each witness first, and then finds
+    their proof further on, across the street.
     """
     return [
         SectorLayout(
             sector_id="prejudice",
-            lantern_pos=Vec3(-4.5, 0.0, 8.0),
-            clue_pos=Vec3(-4.0, 0.0, 6.0),
-            decoy_pos=Vec3(3.6, 0.0, 9.2),
-            witness_pos=Vec3(4.6, 0.0, 3.0),
+            lantern_pos=Vec3(-4.5, 0.0, 5.0),
+            clue_pos=Vec3(-4.0, 0.0, 3.0),
+            decoy_pos=Vec3(3.2, 0.0, 3.0),
+            witness_pos=Vec3(4.6, 0.0, 8.0),
+            view_pos=Vec3(-1.63, 0.0, 5.83),
+            view_target=Vec3(-3.92, 1.35, 3.23),
         ),
         SectorLayout(
             sector_id="gossip",
-            lantern_pos=Vec3(4.5, 0.0, -5.0),
-            clue_pos=Vec3(4.0, 0.0, -7.0),
-            decoy_pos=Vec3(-2.5, 0.0, -3.0),
-            witness_pos=Vec3(-4.8, 0.0, -8.0),
+            lantern_pos=Vec3(4.5, 0.0, -8.0),
+            clue_pos=Vec3(4.0, 0.0, -10.0),
+            decoy_pos=Vec3(-2.5, 0.0, -9.0),
+            witness_pos=Vec3(-4.8, 0.0, -4.0),
+            view_pos=Vec3(0.45, 0.0, -11.3),
+            view_target=Vec3(4.0, 0.7, -10.0),
         ),
         SectorLayout(
             sector_id="condemnation",
-            lantern_pos=Vec3(-4.5, 0.0, -18.0),
-            clue_pos=Vec3(-4.0, 0.0, -19.5),
-            decoy_pos=Vec3(2.5, 0.0, -16.0),
-            witness_pos=Vec3(4.1, 0.0, -20.8),
+            lantern_pos=Vec3(-4.5, 0.0, -20.0),
+            clue_pos=Vec3(-3.9, 0.0, -23.4),
+            decoy_pos=Vec3(2.5, 0.0, -21.5),
+            witness_pos=Vec3(4.1, 0.0, -17.0),
+            view_pos=Vec3(-0.9, 0.0, -18.9),
+            view_target=Vec3(-1.15, 2.45, -25.3),
         ),
     ]
 
@@ -187,6 +220,18 @@ class WorldState:
         desired_yaw = math.degrees(math.atan2(dx, dz)) % 360.0
         rel = abs((desired_yaw - self.player.yaw_deg + 180.0) % 360.0 - 180.0)
         return rel <= tolerance_deg
+
+    def look_from(self, layout: SectorLayout) -> None:
+        """Put the player exactly on the angle from which the proof makes sense."""
+        self.player.pos = Vec3(layout.view_pos.x, 1.7, layout.view_pos.z)
+        self.player.yaw_deg = layout.view_yaw_deg
+        self.player.pitch_deg = layout.view_pitch_deg
+
+    def angle_match(self, layout: SectorLayout) -> float:
+        return angle_match(
+            self.player.pos.distance_xz(layout.view_pos),
+            self.player.yaw_deg - layout.view_yaw_deg,
+        )
 
     def toggle_fear_vision(self) -> bool:
         self.player.fear_vision = not self.player.fear_vision
@@ -280,7 +325,22 @@ class WorldState:
             player_pos=self.player.pos,
             voices=voices,
             tiger_pos=self.tiger.pos if self.tiger.active else None,
+            obstacles=self.obstacles(),
         )
+
+    def obstacles(self) -> list[tuple[float, float, float]]:
+        """(x, z, radius) of everything the townsfolk must walk around."""
+        spots = [*STREET_FURNITURE, (self.friend_pos.x, self.friend_pos.z, 0.9)]
+        for layout in self.layouts:
+            spots += [
+                (layout.clue_pos.x, layout.clue_pos.z, 1.1),
+                (layout.decoy_pos.x, layout.decoy_pos.z, 1.1),
+                (layout.witness_pos.x, layout.witness_pos.z, 1.0),
+                (layout.lantern_pos.x, layout.lantern_pos.z, 0.5),
+                # Nobody may block the view of a puzzle.
+                (layout.view_pos.x, layout.view_pos.z, 1.2),
+            ]
+        return spots
 
     def nearby_townsperson(self) -> Townsperson | None:
         return nearest_townsperson(self.townsfolk, self.player.pos)
@@ -388,14 +448,20 @@ class WorldState:
         pos = self.player.pos
         return pos.z >= self.max_z - 0.7 and abs(pos.x - self.gate_pos.x) <= GATE_HALF_WIDTH
 
-    def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
+    def nearest_interactable(
+        self, sector_states: dict[str, str], only: str | None = None
+    ) -> InteractableTarget | None:
         best: InteractableTarget | None = None
         for layout in self.layouts:
+            if only is not None and layout.sector_id != only:
+                continue
             state = sector_states.get(layout.sector_id, "pending")
-            if state == "pending":
+            # A proof can be looked at again until its witness is settled.
+            if state in ("pending", "clue_found"):
                 d_clue = self.player.pos.distance_xz(layout.clue_pos)
                 if d_clue <= self.interact_radius and (best is None or d_clue < best.distance):
                     best = InteractableTarget(TargetKind.CLUE, layout.sector_id, d_clue)
+            if state == "pending":
                 d_decoy = self.player.pos.distance_xz(layout.decoy_pos)
                 if d_decoy <= self.interact_radius and (best is None or d_decoy < best.distance):
                     best = InteractableTarget(TargetKind.DECOY, layout.sector_id, d_decoy)

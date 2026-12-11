@@ -36,6 +36,17 @@ class Stroke:
     width: float
 
 
+def fingertips(time_s: float) -> list[tuple[float, float]]:
+    """Where each of the four claws ends, from the highest to the lowest."""
+    strokes = claw_strokes(time_s)
+    last = strokes[len(_SEGMENTS) :: len(_SEGMENTS)]
+    tips = [
+        (s.x + math.cos(s.angle) * s.length / 2.3, s.y + math.sin(s.angle) * s.length / 2.3)
+        for s in last
+    ]
+    return sorted(tips, key=lambda tip: -tip[1])
+
+
 def claw_strokes(time_s: float) -> list[Stroke]:
     """Strokes of the shadow at a given time, in wall coordinates."""
     sway = math.sin(time_s * 1.3) * 0.11 + math.sin(time_s * 3.1) * 0.035

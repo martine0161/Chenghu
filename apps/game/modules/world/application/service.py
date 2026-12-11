@@ -45,6 +45,12 @@ class WorldService:
     def is_facing_friend(self, tolerance_deg: float = 55.0) -> bool:
         return self._state.is_facing_friend(tolerance_deg=tolerance_deg)
 
+    def look_from(self, layout: SectorLayout) -> None:
+        self._state.look_from(layout)
+
+    def angle_match(self, layout: SectorLayout) -> float:
+        return self._state.angle_match(layout)
+
     def toggle_fear_vision(self) -> bool:
         return self._state.toggle_fear_vision()
 
@@ -60,8 +66,10 @@ class WorldService:
     def step_climax(self, dt: float) -> tuple[bool, bool]:
         return self._state.step_climax(dt)
 
-    def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
-        return self._state.nearest_interactable(sector_states)
+    def nearest_interactable(
+        self, sector_states: dict[str, str], only: str | None = None
+    ) -> InteractableTarget | None:
+        return self._state.nearest_interactable(sector_states, only)
 
     def step_crowd(self, dt: float, voices: int) -> None:
         self._state.step_crowd(dt, voices)

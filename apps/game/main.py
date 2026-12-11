@@ -18,8 +18,10 @@ from modules.audio.public import PygameAudioAdapter
 from modules.rendering.public import (
     DialogueView,
     HudView,
+    HuntView,
     ModernGLStoryRenderer,
     TownspersonView,
+    ViewpointView,
 )
 from modules.rumor.public import SectorId
 from session import GameSession
@@ -31,6 +33,7 @@ def _hud_view(session: GameSession) -> HudView:
     dialogue = session.active_dialogue
     flash = session.flash()
     card = session.clue_card()
+    hunt = session.angle_hunt()
     return HudView(
         dialogue=None
         if dialogue is None
@@ -50,6 +53,21 @@ def _hud_view(session: GameSession) -> HudView:
         ending_lines=tuple(session.ending_summary()),
         ending_story=session.ending_narration(),
         escaped=session.escaped,
+        heard=session.heard_witnesses(),
+        solved=session.solved_scenes(),
+        viewpoints=tuple(
+            ViewpointView(
+                layout.sector_id,
+                (layout.view_pos.x, layout.view_pos.z),
+                (layout.view_target.x, layout.view_target.y, layout.view_target.z),
+                (layout.clue_pos.x, layout.clue_pos.z),
+            )
+            for layout in world.layouts
+        ),
+        hunt=None
+        if hunt is None
+        else HuntView(hunt.sector_id, hunt.match, hunt.hold, hunt.hint),
+        reveal=session.reveal(),
         stamina=world.player.stamina,
         exhausted=world.player.exhausted,
         pouncing=world.tiger.pounce_warning_sec > 0,
