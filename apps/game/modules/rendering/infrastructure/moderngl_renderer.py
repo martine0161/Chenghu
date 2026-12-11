@@ -24,7 +24,7 @@ from .city_gate import (
 )
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
 from .clue_art import draw_clue_card
-from .clue_props import build_clue_props
+from .clue_props import PROP_SCALE, PROP_TURN, build_clue_props
 from .costumes import COSTUMES, SHAPES, lathe_vertices
 from .effects import GraphicsSettings, ending_fade
 from .glb_loader import load_glb_parts
@@ -38,7 +38,7 @@ from .hud_panels import (
     draw_rules_card,
     ending_copy,
 )
-from .illusion import Piece, blend, build_pieces, scatter, viewing_basis
+from .illusion import Illusion, Shard, build_illusion, scatter, transition, viewing_basis
 from .objective import next_objective
 from .scenery import GARLAND_ROWS, build_town, rope_points
 from .screen import fit_viewport
@@ -479,7 +479,7 @@ class ModernGLStoryRenderer:
         self._hud_tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
 
         self._title_art = self._load_ui_image(IMG_DIR / "title_bg.png", (width, height))
-        self._illusions: dict[str, list[Piece]] = {}
+        self._illusions: dict[str, tuple[Illusion, tuple[list[_Mesh], list[_Mesh]]]] = {}
         self._portraits: dict[str, pygame.Surface | None] = {
             "friend": self._load_ui_image(PORTRAIT_DIR / "portrait_friend.png", (170, 170)),
             "prejudice": self._load_ui_image(PORTRAIT_DIR / "witness_prejudice.png", (170, 170)),
@@ -728,10 +728,22 @@ class ModernGLStoryRenderer:
         if self._shadow_pass:
             return
         if proof.sector_id not in self._illusions:
-            self._illusions[proof.sector_id] = build_pieces(proof.sector_id, proof.spot, proof.target)
-        basis = tuple(glm.vec3(*axis) for axis in viewing_basis(proof.spot, proof.target))
-        for piece in self._illusions[proof.sector_id]:
-            self._draw_piece(piece, basis, apart, morph, ticks_s, player_pos)
+            built = build_illusion(proof.sector_id, proof.spot, proof.target, proof.clue)
+            forward = viewing_basis(proof.spot, proof.target)[2]
+            self._illusions[proof.sector_id] = (
+                built,
+                tuple([self._shard_mesh(s, forward) for s in half] for half in (built.tiger, built.truth)),
+            )
+        built, meshes = self._illusions[proof.sector_id]
+        for is_truth, index, centre, size in transition(built, morph):
+            shard = (built.truth if is_truth else built.tiger)[index]
+            self._draw_shard(shard, meshes[is_truth][index], centre, size, apart, ticks_s, player_pos)
+
+    def _shard_mesh(self, shard: Shard, forward: tuple[float, float, float]) -> _Mesh:
+        normal = (-forward[0], -forward[1], -forward[2])
+        return self._upload_raw_verts(
+            np.asarray([(*corner, *normal, 0.0, 0.0) for corner in shard.corners], dtype=np.float32)
+        )
 
     def _draw_footprints(self, proof: ViewpointView, glow: float) -> None:
         """Where to stand, pointing at what to look at."""
@@ -746,35 +758,33 @@ class ModernGLStoryRenderer:
                 m = glm.scale(m, glm.vec3(sx, 0.02, sz))
                 self._draw_box_matrix(m, (0.25, 0.95, 0.90, 1.0), emissive=glow)
 
-    def _draw_piece(
+    def _draw_shard(
         self,
-        piece: Piece,
-        basis: tuple[glm.vec3, glm.vec3, glm.vec3],
+        shard: Shard,
+        mesh: _Mesh,
+        centre: tuple[float, float, float],
+        size: float,
         apart: float,
-        morph: float,
         ticks_s: float,
         eye: tuple[float, float, float],
     ) -> None:
         """Flat and bright from the right angle; tumbling and dim from anywhere else."""
-        look = blend(piece, morph)
-        # A piece next to the camera would fill the screen: it shrinks out of the way.
-        room = max(0.0, min(1.0, (math.dist(eye, look.position) - 1.2) / 1.8))
-        if look.size * room <= 0.01:
+        # A shard next to the camera would fill the screen: it shrinks out of the way.
+        room = max(0.0, min(1.0, (math.dist(eye, centre) - 0.8) / 1.2))
+        size *= room * (1.0 - 0.35 * apart)
+        if size <= 0.02:
             return
-        right, up, forward = basis
-        size = look.size * room * (1.04 - 0.22 * apart)
-        m = glm.mat4(
-            glm.vec4(right, 0.0),
-            glm.vec4(up, 0.0),
-            glm.vec4(-forward, 0.0),
-            glm.vec4(glm.vec3(*look.position), 1.0),
-        )
+        m = glm.translate(glm.mat4(1.0), glm.vec3(*centre))
         if apart > 0.0:
-            for angle, axis in zip(piece.tumble, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), strict=True):
+            for angle, axis in zip(shard.tumble, ((1, 0, 0), (0, 1, 0), (0, 0, 1)), strict=True):
                 wobble = angle * (1.3 + 0.25 * math.sin(ticks_s * 1.3 + angle * 7.0))
                 m = glm.rotate(m, wobble * apart, glm.vec3(*axis))
-        m = glm.scale(m, glm.vec3(size, size, 0.03))
-        self._draw_box_matrix(m, (*look.colour, 1.0), emissive=look.glow * (1.0 - 0.55 * apart))
+        m = glm.scale(m, glm.vec3(size))
+        self._scene_prog["u_has_tex"].value = 0
+        self._scene_prog["u_rim_power"].value = 0.0
+        self._scene_prog["u_base_color"].value = (*shard.colour, 1.0)
+        self._scene_prog["u_emissive"].value = shard.glow * (1.0 - 0.55 * apart)
+        self._emit(mesh, m)
 
     def _draw_exit_gate(self, gate_pos: tuple[float, float, float], swing: float) -> None:
         """Green frame that marks the exit, and the two wooden doors behind it."""
@@ -967,7 +977,11 @@ class ModernGLStoryRenderer:
                 )
 
             # Once the player explains the shadow, the wall is just a wall.
-            self._draw_claw_wall(ticks_s, shadow=sector_states.get("condemnation") != "debunked")
+            # The shadow holds still while it is a puzzle, so the pieces fit it.
+            shadow_state = sector_states.get("condemnation")
+            self._draw_claw_wall(
+                0.0 if shadow_state == "clue_found" else ticks_s, shadow=shadow_state != "debunked"
+            )
 
             # Guardian lions at the entrance
             if self._mesh_lion:
@@ -1052,7 +1066,10 @@ class ModernGLStoryRenderer:
                         fear_vision=fear_vision and st == "pending",
                         ticks_s=ticks_s,
                     )
-                if st in ("pending", "clue_found") and is_active and outcome == "in_progress":
+                hunt = self._hud.hunt
+                # No label over the picture while it is coming together.
+                watching = self._hud.reveal is not None or (hunt is not None and hunt.match >= 0.6)
+                if st in ("pending", "clue_found") and is_active and outcome == "in_progress" and not watching:
                     # An examined proof can be examined again; the decoy cannot.
                     usable = ((clue, True), (decoy, False)) if st == "pending" else ((clue, True),)
                     for obj_pos, is_real in usable:
@@ -1342,8 +1359,8 @@ class ModernGLStoryRenderer:
         glow = fear_vision and is_real
         # Turn each object towards the middle of the street.
         model = glm.translate(glm.mat4(1.0), glm.vec3(cx, 0.0, cz))
-        model = glm.rotate(model, 0.35 if cx < 0 else -0.35, glm.vec3(0, 1, 0))
-        model = glm.scale(model, glm.vec3(1.2, 1.2, 1.2))
+        model = glm.rotate(model, PROP_TURN if cx < 0 else -PROP_TURN, glm.vec3(0, 1, 0))
+        model = glm.scale(model, glm.vec3(PROP_SCALE))
         textures = {"wall": self._tex_wall, "wood": self._tex_wood, "street": self._tex_street}
         self._scene_prog["u_uv_scale"].value = 1.0
         self._scene_prog["u_rim_color"].value = (0.2, 1.0, 0.95)

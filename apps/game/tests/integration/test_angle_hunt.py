@@ -65,7 +65,7 @@ def test_the_meter_rises_and_beeps_as_the_player_gets_closer() -> None:
     _examine(session, "prejudice")
     layout = _layout(session, "prejudice")
     readings = []
-    for off in (4.0, 2.5, 1.4, 0.0):
+    for off in (7.0, 4.0, 2.5, 1.4, 0.0):
         session._world.look_from(layout)
         _go(session, layout.view_pos, off)
         session.dismiss_clue_card()

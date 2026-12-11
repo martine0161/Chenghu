@@ -114,8 +114,8 @@ def default_sector_layouts() -> list[SectorLayout]:
             clue_pos=Vec3(-4.0, 0.0, 3.0),
             decoy_pos=Vec3(3.2, 0.0, 3.0),
             witness_pos=Vec3(4.6, 0.0, 8.0),
-            view_pos=Vec3(-0.8, 0.0, 6.8),
-            view_target=Vec3(-4.0, 2.25, 3.0),
+            view_pos=Vec3(-1.63, 0.0, 5.83),
+            view_target=Vec3(-3.92, 1.35, 3.23),
         ),
         SectorLayout(
             sector_id="gossip",
@@ -123,17 +123,17 @@ def default_sector_layouts() -> list[SectorLayout]:
             clue_pos=Vec3(4.0, 0.0, -10.0),
             decoy_pos=Vec3(-2.5, 0.0, -9.0),
             witness_pos=Vec3(-4.8, 0.0, -4.0),
-            view_pos=Vec3(0.8, 0.0, -6.4),
-            view_target=Vec3(4.0, 1.1, -10.0),
+            view_pos=Vec3(0.45, 0.0, -11.3),
+            view_target=Vec3(4.0, 0.7, -10.0),
         ),
         SectorLayout(
             sector_id="condemnation",
             lantern_pos=Vec3(-4.5, 0.0, -20.0),
-            clue_pos=Vec3(-1.2, 0.0, -21.2),
+            clue_pos=Vec3(-3.9, 0.0, -23.4),
             decoy_pos=Vec3(2.5, 0.0, -21.5),
             witness_pos=Vec3(4.1, 0.0, -17.0),
-            view_pos=Vec3(-0.6, 0.0, -16.2),
-            view_target=Vec3(0.35, 2.5, -22.6),
+            view_pos=Vec3(-0.9, 0.0, -18.9),
+            view_target=Vec3(-1.15, 2.45, -25.3),
         ),
     ]
 

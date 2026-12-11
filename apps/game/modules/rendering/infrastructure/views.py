@@ -37,6 +37,8 @@ class ViewpointView:
     sector_id: str
     spot: tuple[float, float]
     target: tuple[float, float, float]
+    # The real object the picture is drawn around.
+    clue: tuple[float, float]
 
 
 @dataclass(frozen=True)

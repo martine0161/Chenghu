@@ -18,8 +18,9 @@ becomes real.
 
 1. At each of the 3 scenes, in order, hear the witness, then find their proof further on
    (`F` makes it glow) and examine it (`E`).
-2. Find the angle: move until the floating pieces fit. You will see the tiger the
-   witness saw, and watch it turn into what was really there.
+2. Find the angle: move until the floating shards fit around the object. The cloth
+   becomes the tiger's chest, the prints its paws, the shadow its claw; then you
+   see what was really there.
 3. Go back and question the witness: first doubt the story, then show what it really was.
 4. **You win** by debunking all three. **You lose** if the 5 minutes run out or
    the tiger catches you. Your first mistake is only a warning and each witness can convince only one more person; with three, it is real: sprint to the gate and
