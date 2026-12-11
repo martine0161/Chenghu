@@ -5,6 +5,7 @@ from .domain.events import BeliefEscalated, MatchEnded, SectorDebunked, TigerMat
 from .domain.interrogation import (
     INTERROGATIONS,
     SILENCE_REACTION,
+    STEP_HINTS,
     Answer,
     Interrogation,
     Question,
@@ -13,10 +14,13 @@ from .domain.interrogation import (
     voice_lines,
 )
 from .domain.models import GameOutcome, SectorId, SectorInfo, SectorState
+from .domain.narration import ENDING_NARRATIONS, ending_story
 
 __all__ = [
+    "ENDING_NARRATIONS",
     "INTERROGATIONS",
     "SILENCE_REACTION",
+    "STEP_HINTS",
     "Answer",
     "BeliefEscalated",
     "GameOutcome",
@@ -31,6 +35,7 @@ __all__ = [
     "SectorState",
     "TigerMaterialized",
     "VoiceLine",
+    "ending_story",
     "reply_cue",
     "voice_lines",
 ]

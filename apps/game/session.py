@@ -10,8 +10,10 @@ from dataclasses import dataclass
 from modules.archive.public import MatchArchivePort
 from modules.audio.public import AudioPort, NullAudioAdapter
 from modules.rumor.public import (
+    ENDING_NARRATIONS,
     INTERROGATIONS,
     SILENCE_REACTION,
+    STEP_HINTS,
     Answer,
     BeliefEscalated,
     GameOutcome,
@@ -21,6 +23,7 @@ from modules.rumor.public import (
     SectorDebunked,
     SectorId,
     TigerMaterialized,
+    ending_story,
     reply_cue,
 )
 from modules.world.public import InteractableTarget, TargetKind, Vec3, WorldService, WorldSnapshot
@@ -63,6 +66,7 @@ class ActiveDialogue:
     deadline: float
     clue: str
     reaction: str = ""
+    hint: str = ""
 
 
 class GameSession:
@@ -144,7 +148,7 @@ class GameSession:
         self._audio.play_cue("fear_vision_on" if enabled else "fear_vision_off")
 
     def _on_belief_escalated(self, event: BeliefEscalated) -> None:
-        self.mistakes.append(self._mistake_cause or "pasaron 2 minutos sin ningún avance")
+        self.mistakes.append(self._mistake_cause or "pasaron 3 minutos sin ningún avance")
         self._mistake_cause = ""
         self._world.set_tiger_stage(event.voices)
         self._audio.set_tension(event.voices)
@@ -167,7 +171,7 @@ class GameSession:
 
     def _on_match_ended(self, event: MatchEnded) -> None:
         self._audio.set_tension(1)
-        self._audio.play_cue(f"ending_{event.outcome}")
+        self._audio.play_cue(f"ending_{self._ending_story()}")
         if self._archive is not None:
             snap = self._rumor.snapshot()
             self._archive.record(
@@ -178,6 +182,13 @@ class GameSession:
                     elapsed_sec=min(300.0, 300.0 - snap.remaining_sec),
                 )
             )
+
+    def _ending_story(self) -> str:
+        return ending_story(self._rumor.snapshot().outcome, escaped=self._escaped)
+
+    def ending_narration(self) -> str:
+        """What the narrator is saying about this ending, for the subtitles."""
+        return ENDING_NARRATIONS[self._ending_story()] if self.is_over else ""
 
     def step(
         self,
@@ -260,6 +271,8 @@ class GameSession:
 
     def interact(self) -> None:
         if not self.started:
+            return
+        if self.dismiss_clue_card():
             return
         snap = self._rumor.snapshot()
         if snap.outcome == GameOutcome.AWAKENING:
@@ -354,16 +367,16 @@ class GameSession:
         self, dialogue: ActiveDialogue, reaction: str, what: str, voice_cue: str
     ) -> None:
         dialogue.reaction = reaction
+        dialogue.hint = STEP_HINTS[dialogue.step]
         dialogue.deadline = self._clock.now() + QUESTION_SEC
         speaker = dialogue.speaker[0].lower() + dialogue.speaker[1:]
         self._mistake_cause = f"{what} {speaker}".replace(" a el ", " al ")
         self._audio.play_cue("rumor_grows")
         self._audio.play_cue(voice_cue)
-        # A new believer replaces this flash with its own while the answer is processed.
-        self._flash = ("error", self._clock.now())
-        if self._rumor.answer_wrong(self._mistake_cause):
+        # A new believer raises its own flash while the answer is processed.
+        if self._rumor.answer_wrong(dialogue.sector_id, self._mistake_cause):
             self._flash = ("warning", self._clock.now())
-            self._mistake_cause = ""
+        self._mistake_cause = ""
 
     def time_to_answer(self) -> float:
         """Fraction of the answering time left, from 1.0 down to 0.0."""
@@ -381,6 +394,13 @@ class GameSession:
         if self._world.snapshot().player.pos.distance_xz(where) > CLUE_CARD_REACH:
             return None
         return sector_id if self._clock.now() - since < CLUE_CARD_SEC else None
+
+    def dismiss_clue_card(self) -> bool:
+        """Put the proof away. Return False when none was on screen."""
+        if self.clue_card() is None:
+            return False
+        self._examined = None
+        return True
 
     def flash(self) -> tuple[str, float] | None:
         """The latest big event ("calm", "error" or "tiger") and its fading strength."""

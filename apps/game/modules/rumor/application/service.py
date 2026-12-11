@@ -73,10 +73,10 @@ class RumorService:
         for event in self._state.make_mistake(reason):
             self._event_bus.publish(event)
 
-    def answer_wrong(self, reason: str) -> bool:
+    def answer_wrong(self, sector_id: SectorId, reason: str) -> bool:
         """Return True when the mistake was only a warning."""
         had_warning = self._state.warnings_left
-        for event in self._state.answer_wrong(reason):
+        for event in self._state.answer_wrong(sector_id, reason):
             self._event_bus.publish(event)
         return self._state.warnings_left < had_warning
 

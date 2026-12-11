@@ -7,8 +7,8 @@ from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
 
-# A warning, a second believer, a right answer and a third believer.
-LOSE = [2, 2, 1, 2]
+# A warning, a second believer, and then the witness is calmed down.
+STUMBLE = [2, 2, 1, 1]
 
 
 def _walk_to(session: GameSession, clock: FakeClock, target_x: float, target_z: float) -> None:
@@ -34,6 +34,18 @@ def _interrogate(session: GameSession, clock: FakeClock, index: int, answers: li
     for answer in answers:
         clock.advance(1.1)
         session.choose_dialogue_option(answer)
+
+
+def _release_tiger(session: GameSession, clock: FakeClock) -> None:
+    """Stumble with the first witness, then fail the second one."""
+    _interrogate(session, clock, 0, STUMBLE)
+    _interrogate(session, clock, 1, [2])
+
+
+def _release_tiger_without_debunking(session: GameSession, clock: FakeClock) -> None:
+    clock.advance(181.0)  # three idle minutes convince someone
+    session.step()
+    _interrogate(session, clock, 0, [2, 2])
 
 
 def _reach_open_gate(session: GameSession, clock: FakeClock) -> None:
@@ -81,7 +93,7 @@ def test_e2e_third_mistake_releases_the_tiger_and_standing_still_is_death() -> N
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
 
-    _interrogate(session, clock, 0, LOSE)
+    _release_tiger(session, clock)
 
     assert _outcome(session) == GameOutcome.CLIMAX_CHASE
     assert session.active_dialogue is None
@@ -98,8 +110,7 @@ def test_e2e_escaping_after_debunking_someone_is_a_bitter_victory() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
 
-    _interrogate(session, clock, 0, [1, 1])
-    _interrogate(session, clock, 1, LOSE)
+    _release_tiger(session, clock)
     assert _outcome(session) == GameOutcome.CLIMAX_CHASE
     _reach_open_gate(session, clock)
 
@@ -110,7 +121,7 @@ def test_e2e_escaping_without_debunking_anyone_is_a_defeat() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
 
-    _interrogate(session, clock, 0, LOSE)
+    _release_tiger_without_debunking(session, clock)
     _reach_open_gate(session, clock)
 
     assert _outcome(session) == GameOutcome.DEFEAT_CAUGHT
@@ -137,10 +148,10 @@ def test_e2e_the_chase_never_pushes_the_match_past_five_minutes() -> None:
     session = GameSession(clock=clock, skip_awakening=True)
     clock.advance(110.0)
     session.step()
-    _interrogate(session, clock, 0, [1, 1])
+    _interrogate(session, clock, 0, STUMBLE)
     clock.advance(167.0)  # little time left
     session.step()
-    _interrogate(session, clock, 1, LOSE)
+    _interrogate(session, clock, 1, [2, 2])
 
     rumor = session.snapshots()[0]
     assert rumor.outcome == GameOutcome.CLIMAX_CHASE
@@ -158,7 +169,7 @@ def test_e2e_the_chase_never_pushes_the_match_past_five_minutes() -> None:
 def test_e2e_a_chase_that_lasts_too_long_does_not_claim_a_catch() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _interrogate(session, clock, 0, LOSE)
+    _release_tiger(session, clock)
     session.snapshots()[1].tiger.windup_sec = 99.0
 
     clock.advance(30.0)
@@ -168,12 +179,15 @@ def test_e2e_a_chase_that_lasts_too_long_does_not_claim_a_catch() -> None:
     assert session.ending_summary()[0] == "PERDISTE porque no llegaste al portón a tiempo."
 
 
-def test_e2e_two_mistakes_with_the_same_witness_are_told_once() -> None:
+def test_e2e_mistakes_with_two_witnesses_are_both_told() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _interrogate(session, clock, 0, LOSE)
+    _release_tiger(session, clock)
     _reach_open_gate(session, clock)
 
     reasons = session.ending_summary()[1:]
 
-    assert reasons == ["El rumor creció porque respondiste mal a la vendedora de sedas (2 veces)."]
+    assert reasons == [
+        "El rumor creció porque respondiste mal a la vendedora de sedas.",
+        "El rumor creció porque respondiste mal al muchacho del callejón.",
+    ]

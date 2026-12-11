@@ -1752,6 +1752,11 @@ class ModernGLStoryRenderer:
         rows.append((fit_text(self._font_sm, score, (228, 196, 128), room), y + 22))
         again = "Pulsa [R] para jugar otra vez  |  [Q] para Salir"
         rows.append((self._font_sm.render(again, True, (185, 190, 210)), y + 66))
+        # Subtitles of the narrator.
+        story_y = y + 108
+        for part in wrap_text(self._font_xs, self._hud.ending_story, min(room, 980)):
+            rows.append((self._font_xs.render(part, True, (228, 214, 180)), story_y))
+            story_y += 22
         for surface, row_y in rows:
             surface.set_alpha(int(255 * opacity))
             self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, row_y))

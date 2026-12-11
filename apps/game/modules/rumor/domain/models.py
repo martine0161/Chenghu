@@ -91,6 +91,7 @@ class RumorState:
     max_voices: int = 3
     belief_voices: int = 1
     warnings_left: int = 1
+    convinced_by: set[SectorId] = field(default_factory=set)
     elapsed_sec: float = 0.0
     climax_remaining_sec: float = 0.0
     _stall_timer_sec: float = 0.0
@@ -153,11 +154,16 @@ class RumorState:
             return []
         return self._escalate_belief(reason)
 
-    def answer_wrong(self, reason: str) -> list[DomainEvent]:
-        """The first wrong answer of a match only warns; the next ones feed the rumor."""
-        if self.outcome == GameOutcome.IN_PROGRESS and self.warnings_left > 0:
+    def answer_wrong(self, sector_id: SectorId, reason: str) -> list[DomainEvent]:
+        """The first wrong answer only warns. After it, each witness can convince one person."""
+        if self.outcome != GameOutcome.IN_PROGRESS:
+            return []
+        if self.warnings_left > 0:
             self.warnings_left -= 1
             return []
+        if sector_id in self.convinced_by:
+            return []
+        self.convinced_by.add(sector_id)
         return self.make_mistake(reason)
 
     def _check_story_completion(self) -> list[DomainEvent]:

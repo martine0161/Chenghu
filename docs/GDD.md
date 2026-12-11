@@ -77,7 +77,7 @@ and a winged official cap.
 |-------|--------|
 | Both questions right | The witness calms down |
 | First wrong answer or 30 s silence of the match | A warning only (*«¡Cuidado! La gente empieza a murmurar»*) |
-| Any later wrong answer or silence | +1 rumor voice; a wrong answer disappears and the conversation goes on |
+| Later wrong answer or silence | +1 rumor voice, at most once per witness; a hint appears, the wrong answer disappears and the conversation goes on |
 | 180 s without calming anyone | +1 rumor voice |
 
 The interrogation keeps the proof found on screen. Answers are picked with `1`,
@@ -85,8 +85,10 @@ The interrogation keeps the proof found on screen. Answers are picked with `1`,
 pick so a double press cannot choose blind. Switching to another window pauses
 the match.
 
-The rumor starts with 1 believer of 3. After the free warning, the third mistake
-releases the tiger. A witness calls out only when the player is within 6 m.
+The rumor starts with 1 believer of 3. Each witness can convince only one more,
+so the tiger needs mistakes with two different witnesses (or one witness and
+three idle minutes). The first witness alone can never release it. `E` or `ESC`
+closes the drawing of a proof. A witness calls out only when the player is within 6 m.
 `F11` switches between the window and fullscreen.
 Each new one is announced (*«Ahora DOS personas aseguran que hay un tigre»*,
 then *«TRES personas lo aseguran: ¡el tigre es real!»*). The game says who
