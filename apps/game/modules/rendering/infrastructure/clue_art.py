@@ -116,7 +116,7 @@ def draw_clue_card(
 ) -> None:
     """The proof the player just picked up: its drawing and what can be seen in it."""
     lines = wrap_text(body, text, SIZE[0])
-    card = pygame.Rect(0, 0, SIZE[0] + 32, SIZE[1] + 68 + len(lines) * 28)
+    card = pygame.Rect(0, 0, SIZE[0] + 32, SIZE[1] + 96 + len(lines) * 28)
     card.midtop = (target.get_width() // 2, 96)
     panel = pygame.Surface(card.size, pygame.SRCALPHA)
     pygame.draw.rect(panel, (10, 12, 22, 235), panel.get_rect(), border_radius=14)
@@ -130,3 +130,5 @@ def draw_clue_card(
         row = body.render(line, True, (243, 240, 232))
         target.blit(row, row.get_rect(midtop=(card.centerx, y)))
         y += 28
+    close = body.render("[E] Cerrar", True, (255, 210, 110))
+    target.blit(close, close.get_rect(midtop=(card.centerx, y + 2)))

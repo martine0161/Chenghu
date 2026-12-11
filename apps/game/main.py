@@ -42,11 +42,13 @@ def _hud_view(session: GameSession) -> HudView:
             options=tuple(answer.text for answer in dialogue.answers),
             reaction=dialogue.reaction,
             clue=dialogue.clue,
+            hint=dialogue.hint,
             time_left=session.time_to_answer(),
         ),
         flash_kind=flash[0] if flash else None,
         flash_strength=flash[1] if flash else 0.0,
         ending_lines=tuple(session.ending_summary()),
+        ending_story=session.ending_narration(),
         stamina=world.player.stamina,
         exhausted=world.player.exhausted,
         pouncing=world.tiger.pounce_warning_sec > 0,
@@ -148,6 +150,13 @@ def run_game() -> None:
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     renderer.toggle_fullscreen()
+                elif (
+                    event.type == pygame.KEYDOWN
+                    and event.key == pygame.K_ESCAPE
+                    and not clock.paused
+                    and session.dismiss_clue_card()
+                ):
+                    continue
                 elif event.type == pygame.KEYDOWN:
                     action = route_key(
                         event.key,

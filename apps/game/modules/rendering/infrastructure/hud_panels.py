@@ -50,7 +50,7 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         (
             "si se acaba el tiempo, o si el rumor crece tanto que te alcanza.",
             "Si fallas, callas o pasas 3 minutos sin avanzar, convences a otra persona.",
-            "Tu primer error es solo un aviso. Con 3 convencidas, el tigre es real.",
+            "Tu primer error es un aviso; luego cada testigo convence a 1. Con 3, hay tigre.",
         ),
         RED,
     ),
@@ -177,8 +177,12 @@ def draw_interrogation(
         target.blit(label, (rect.x + 16, rect.y + (46 - label.get_height()) // 2))
         option_y += 54
 
-    hint = fonts.xs.render(answer_hint(len(dialogue.options)), True, MUTED)
-    target.blit(hint, (text_x, y + height - 54))
+    if dialogue.hint:
+        text = f"{dialogue.hint}   ({answer_hint(len(dialogue.options))})"
+        target.blit(fit_text(fonts.xs, text, GOLD, room), (text_x, y + height - 54))
+    else:
+        keys = fonts.xs.render(answer_hint(len(dialogue.options)), True, MUTED)
+        target.blit(keys, (text_x, y + height - 54))
 
     bar = pygame.Rect(text_x, y + height - 24, room, 10)
     pygame.draw.rect(target, (60, 62, 82), bar, border_radius=5)

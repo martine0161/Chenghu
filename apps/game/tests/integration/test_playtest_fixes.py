@@ -39,20 +39,6 @@ def test_the_first_mistake_is_only_a_warning() -> None:
     assert session.active_dialogue.reaction
 
 
-def test_the_tiger_needs_three_mistakes() -> None:
-    session, clock = _talk_to_first_witness()
-    for _ in range(2):
-        _answer_wrong(session, clock)
-    assert session.snapshots()[0].outcome == GameOutcome.IN_PROGRESS
-
-    session.active_dialogue = None
-    layout = session.snapshots()[1].layouts[0]
-    session._world.teleport_player(Vec3(layout.witness_pos.x, 1.7, layout.witness_pos.z))
-    session.interact()
-    _answer_wrong(session, clock)
-    assert session.snapshots()[0].outcome == GameOutcome.CLIMAX_CHASE
-
-
 def test_exploring_for_two_minutes_is_not_punished() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)

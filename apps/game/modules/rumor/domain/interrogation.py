@@ -31,6 +31,12 @@ class Interrogation:
     questions: tuple[Question, Question]
 
 
+# Shown after a mistake: how to think, never which option.
+STEP_HINTS = (
+    "Pista: pregunta algo que ponga a prueba lo que de verdad vio.",
+    "Pista: vuelve a leer tu prueba. Un detalle lo explica.",
+)
+
 SILENCE_REACTION = "¿Se queda callado? ¡Usted también lo cree!"
 
 INTERROGATIONS: dict[SectorId, Interrogation] = {
