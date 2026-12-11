@@ -6,7 +6,7 @@ routes = [{ pattern = "chenghu.m6dreamer.com", custom_domain = true }]
 [assets]
 directory = "../../apps/web"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/health"]
+run_worker_first = ["/api/*", "/health", "/admin", "/admin/*"]
 
 [[d1_databases]]
 binding = "DB"

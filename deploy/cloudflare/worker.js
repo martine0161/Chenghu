@@ -1,10 +1,30 @@
 // The online results board: the same API as apps/api, on Cloudflare Workers + D1.
 
+import { admin } from "./admin.js";
+
 const OUTCOMES = ["victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"];
 const MAX_BODY = 2000;
 
 const json = (data, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+
+// Everyone watching the board gets the same answer for a few seconds, so a whole
+// class refreshing it does not use up the free daily database reads.
+const CACHE_MS = 15000;
+const boardCaches = new WeakMap();
+
+const cacheFor = (db) => {
+  if (!boardCaches.has(db)) boardCaches.set(db, new Map());
+  return boardCaches.get(db);
+};
+
+async function cached(db, key, read) {
+  const hit = cacheFor(db).get(key);
+  if (hit && Date.now() < hit.until) return json(hit.data);
+  const data = await read();
+  cacheFor(db).set(key, { data, until: Date.now() + CACHE_MS });
+  return json(data);
+}
 
 const isCount = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
@@ -48,20 +68,27 @@ async function saveMatch(request, db) {
       created_at,
     )
     .run();
+  cacheFor(db).clear();
   return json({ ...match, id: meta.last_row_id, created_at }, 201);
 }
 
 async function listMatches(url, db) {
   const asked = Number.parseInt(url.searchParams.get("limit") ?? "20", 10);
   const limit = Math.max(1, Math.min(200, Number.isNaN(asked) ? 20 : asked));
-  const { results } = await db
-    .prepare("SELECT * FROM matches ORDER BY id DESC LIMIT ?")
-    .bind(limit)
-    .all();
-  return json(results);
+  return cached(db, `matches:${limit}`, async () => {
+    const { results } = await db
+      .prepare("SELECT * FROM matches ORDER BY id DESC LIMIT ?")
+      .bind(limit)
+      .all();
+    return results;
+  });
 }
 
-async function stats(db) {
+function stats(db) {
+  return cached(db, "stats", () => readStats(db));
+}
+
+async function readStats(db) {
   const row = await db
     .prepare(
       `SELECT
@@ -74,7 +101,7 @@ async function stats(db) {
       FROM matches`,
     )
     .first();
-  return json({ ...row });
+  return { ...row };
 }
 
 export default {
@@ -84,6 +111,9 @@ export default {
     if (route === "POST /api/matches") return saveMatch(request, env.DB);
     if (route === "GET /api/matches") return listMatches(url, env.DB);
     if (route === "GET /api/stats") return stats(env.DB);
+    if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
+      return admin(request, env, () => cacheFor(env.DB).clear());
+    }
     if (route === "GET /health") return json({ status: "ok" });
     if (url.pathname.startsWith("/api/")) return json({ detail: "Not found" }, 404);
     return env.ASSETS.fetch(request);

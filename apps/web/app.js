@@ -99,4 +99,7 @@ async function loadRumorStats() {
 
 loadRumorStats();
 // New results show up while the class is playing.
-setInterval(loadRumorStats, 20000);
+// A hidden tab does not ask, to stay within the free limits of the server.
+setInterval(() => {
+  if (!document.hidden) loadRumorStats();
+}, 30000);
