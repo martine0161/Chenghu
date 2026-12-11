@@ -11,15 +11,17 @@
   <header class="hero">
     <nav class="topbar">
       <a href="#como-jugar">Cómo jugar</a>
-      <a href="#descargar">Instalar</a>
+      <a href="#descargar">Descargar</a>
       <a href="#tabla">Resultados</a>
     </nav>
     <div class="hero-text">
       <h1>CHENGHU</h1>
       <p>Tres personas dicen que hay un tigre en el mercado. Tienes 5 minutos para demostrar que no existe.</p>
-      <a id="download-link" class="btn"
-        href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Setup.exe">Descargar el juego</a>
-      <small>Gratis, para computadoras con Windows (55 MB)</small>
+      <div class="downloads">
+        <a id="download-link" class="btn" href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Setup.exe">Descargar instalador</a>
+        <a class="btn ghost" href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Windows.zip">Descargar ZIP</a>
+      </div>
+      <small>Es el mismo juego, elige uno. Gratis, solo para Windows. <a href="#bloqueo">¿Windows lo bloquea?</a></small>
     </div>
   </header>
 
@@ -44,24 +46,46 @@
     </section>
 
     <section id="descargar">
-      <h2>Instálalo en un minuto</h2>
-      <ol class="steps">
-        <li><h3>Descarga</h3><p>Pulsa <a href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Setup.exe">Descargar el juego</a>. Si el navegador duda, elige <strong>Conservar</strong>.</p></li>
-        <li><h3>Instala</h3><p>Abre el archivo y pulsa <strong>Instalar</strong>. El juego se abre solo.</p></li>
-        <li><h3>Juega</h3><p>Escribe tu nombre y pulsa Enter. Tu resultado aparece abajo.</p></li>
-      </ol>
-      <details>
-        <summary>¿Prefieres descargar un ZIP?</summary>
-        <p><a href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Windows.zip">Descargar el ZIP</a> (75 MB).</p>
-        <p>Haz clic derecho en el archivo → <strong>Extraer todo</strong> → abre la carpeta <strong>Chenghu</strong> → doble clic en <strong>Chenghu.exe</strong>.</p>
-      </details>
-      <details>
-        <summary>¿Windows no te deja abrirlo?</summary>
-        <p>Pasa porque es un juego de estudiantes sin firma digital.</p>
-        <p><strong>Si dice «Windows protegió su PC»:</strong> pulsa <strong>Más información</strong> y luego <strong>Ejecutar de todas formas</strong>.</p>
-        <p><strong>Si dice «Control inteligente de aplicaciones» (Smart App Control):</strong> abre <strong>Seguridad de Windows</strong> → <strong>Control de aplicaciones y navegador</strong> (App &amp; browser control) → <strong>Smart App Control settings</strong> → <strong>Desactivado</strong> (Off). Luego abre el juego otra vez.</p>
-        <p>Eso baja la protección de tu computadora: vuelve a activarlo cuando termines. En un Windows sin actualizar no se puede reactivar sin reinstalar; si no estás seguro, juega en la computadora de un compañero.</p>
-      </details>
+      <h2>Elige cómo descargarlo</h2>
+      <div class="options">
+        <article>
+          <h3>Instalador</h3>
+          <p class="muted">El más fácil. Deja un ícono en tu escritorio.</p>
+          <ol>
+            <li>Descarga <strong>Chenghu-Setup.exe</strong>.</li>
+            <li>Ábrelo y pulsa <strong>Instalar</strong>.</li>
+            <li>El juego se abre solo.</li>
+          </ol>
+          <a class="btn" href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Setup.exe">Descargar instalador</a>
+          <small class="muted">55 MB</small>
+        </article>
+        <article>
+          <h3>ZIP</h3>
+          <p class="muted">Sin instalar nada.</p>
+          <ol>
+            <li>Descarga <strong>Chenghu-Windows.zip</strong>.</li>
+            <li>Clic derecho sobre el archivo → <strong>Extraer todo</strong>.</li>
+            <li>Abre la carpeta <strong>Chenghu</strong> y haz doble clic en <strong>Chenghu.exe</strong>.</li>
+          </ol>
+          <a class="btn ghost" href="https://github.com/martine0161/Chenghu/releases/latest/download/Chenghu-Windows.zip">Descargar ZIP</a>
+          <small class="muted">75 MB</small>
+        </article>
+      </div>
+      <p class="after">Con cualquiera de los dos: escribe tu nombre, pulsa <strong>Enter</strong> y juega con internet. Tu resultado aparece abajo, en la tabla.</p>
+
+      <div id="bloqueo">
+        <h3>Si Windows lo bloquea</h3>
+        <p>Puede pasar con las dos descargas, porque es un juego de estudiantes sin firma digital. Busca el mensaje que te sale:</p>
+        <dl>
+          <dt>El navegador dice que el archivo «no se descarga habitualmente»</dt>
+          <dd>Abre las descargas, pulsa <strong>⋯</strong> junto al archivo y elige <strong>Conservar</strong>.</dd>
+          <dt>«Windows protegió su PC»</dt>
+          <dd>Pulsa <strong>Más información</strong> y luego <strong>Ejecutar de todas formas</strong>.</dd>
+          <dt>«Control inteligente de aplicaciones» (Smart App Control)</dt>
+          <dd><strong>Antes de seguir:</strong> esto baja la protección de tu computadora y, si tu Windows no está actualizado, no podrás volver a activarla sin reinstalarlo. Si tienes dudas, juega en la computadora de un compañero.</dd>
+          <dd>Abre <strong>Seguridad de Windows</strong> (Windows Security) → <strong>Control de aplicaciones y navegador</strong> (App &amp; browser control) → <strong>Configuración de Control inteligente de aplicaciones</strong> (Smart App Control settings) → <strong>Desactivado</strong> (Off). Abre el juego otra vez y, cuando termines, vuelve a activarlo.</dd>
+        </dl>
+      </div>
     </section>
 
     <section id="tabla">
