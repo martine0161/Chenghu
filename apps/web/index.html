@@ -12,7 +12,7 @@
     <nav class="topbar">
       <a href="#como-jugar">Cómo jugar</a>
       <a href="#descargar">Descargar</a>
-      <a href="#tabla">Resultados</a>
+      <a class="admin-link" href="/admin">Admin</a>
     </nav>
     <div class="hero-text">
       <h1>CHENGHU</h1>
@@ -71,7 +71,7 @@
           <small class="muted">75 MB</small>
         </article>
       </div>
-      <p class="after">Con cualquiera de los dos: escribe tu nombre, pulsa <strong>Enter</strong> y juega con internet. Tu resultado aparece abajo, en la tabla.</p>
+      <p class="after">Con cualquiera de los dos: escribe tu nombre, pulsa <strong>Enter</strong> y juega con internet. Al terminar, tu resultado queda registrado.</p>
 
       <div id="bloqueo">
         <h3>Si Windows lo bloquea</h3>
@@ -87,43 +87,11 @@
         </dl>
       </div>
     </section>
-
-    <section id="tabla">
-      <h2>Resultados de la clase</h2>
-      <dl class="totals">
-        <div><dt>Partidas</dt><dd id="stat-total">0</dd></div>
-        <div><dt>Victorias plenas</dt><dd id="stat-full">0</dd></div>
-        <div><dt>Victorias amargas</dt><dd id="stat-bitter">0</dd></div>
-        <div><dt>Tigres creados</dt><dd id="stat-tiger">0</dd></div>
-      </dl>
-      <div class="boards">
-        <article class="won">
-          <h3>Frenaron el rumor</h3>
-          <ol id="winners" class="board">
-            <li class="muted">Todavía nadie. Puedes ser la primera persona.</li>
-          </ol>
-        </article>
-        <article class="lost">
-          <h3>Se los comió el tigre</h3>
-          <ul id="eaten" class="board">
-            <li class="muted">Todavía nadie.</li>
-          </ul>
-        </article>
-      </div>
-      <details>
-        <summary>Últimas partidas</summary>
-        <ul id="recent-matches" class="recent-list">
-          <li class="muted">Sin registros aún.</li>
-        </ul>
-      </details>
-      <p id="stats-status" class="muted">Consultando servidor...</p>
-    </section>
   </main>
 
   <footer>
     <p>Proyecto de Computación Gráfica de Martin Centeno y Piero Castillo.
-      <a href="https://github.com/martine0161/Chenghu">Código en GitHub</a></p>
+      <a href="https://github.com/martine0161/Chenghu">Código en GitHub</a> · <a href="/admin">Administrador</a></p>
   </footer>
-  <script src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // The online results board: the same API as apps/api, on Cloudflare Workers + D1.
 
-import { admin } from "./admin.js";
+import { admin, allowed } from "./admin.js";
 
 const OUTCOMES = ["victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"];
 const MAX_BODY = 2000;
@@ -109,8 +109,13 @@ export default {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     if (route === "POST /api/matches") return saveMatch(request, env.DB);
-    if (route === "GET /api/matches") return listMatches(url, env.DB);
-    if (route === "GET /api/stats") return stats(env.DB);
+    if (route === "GET /api/matches" || route === "GET /api/stats") {
+      // Player names and results are for the admin only.
+      if (!(await allowed(request, env.ADMIN_PASSWORD))) {
+        return json({ detail: "Admin password required" }, 401);
+      }
+      return url.pathname === "/api/stats" ? stats(env.DB) : listMatches(url, env.DB);
+    }
     if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) {
       return admin(request, env, () => cacheFor(env.DB).clear());
     }
