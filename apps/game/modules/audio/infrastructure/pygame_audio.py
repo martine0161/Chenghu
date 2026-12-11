@@ -12,11 +12,14 @@ from .ambience import (
     synthesize_footstep,
     synthesize_heartbeat_loop,
     synthesize_market_loop,
+    synthesize_rain_loop,
+    synthesize_screamer,
 )
 
 AMBIENCE_CHANNEL = 0
 HEARTBEAT_CHANNEL = 1
 VOICE_CHANNEL = 2
+RAIN_CHANNEL = 3
 
 SAMPLE_RATE = 22050
 
@@ -122,9 +125,10 @@ class PygameAudioAdapter(AudioPort):
                 pygame.mixer.init(
                     frequency=SAMPLE_RATE, size=-16, channels=1, buffer=512, allowedchanges=0
                 )
-            # The two loops and the voice own a channel each, so effects never cut them.
-            pygame.mixer.set_reserved(3)
+            # The loops and the voice own a channel each, so effects never cut them.
+            pygame.mixer.set_reserved(4)
             self._ambience = self._pcm_to_sound(synthesize_market_loop())
+            self._rain = self._pcm_to_sound(synthesize_rain_loop())
             self._heartbeats = {
                 level: self._pcm_to_sound(synthesize_heartbeat_loop(level)) for level in (2, 3)
             }
@@ -137,6 +141,13 @@ class PygameAudioAdapter(AudioPort):
             return
         try:
             sound = self._cue_cache.get(cue_id) or self._load_cue(cue_id)
+            if cue_id == "screamer":
+                pygame.mixer.Channel(AMBIENCE_CHANNEL).fadeout(120)
+                pygame.mixer.Channel(HEARTBEAT_CHANNEL).fadeout(120)
+                pygame.mixer.Channel(RAIN_CHANNEL).fadeout(120)
+                sound.set_volume(0.95)
+                sound.play()
+                return
             if cue_id in self._voice_cues:
                 # One voice at a time. The ending waits for the last line to finish;
                 # any other line replaces the previous one.
@@ -160,7 +171,10 @@ class PygameAudioAdapter(AudioPort):
             sound.set_volume(0.85)
             self._voice_cues.add(cue_id)
         else:
-            sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
+            if cue_id == "screamer":
+                sound = self._pcm_to_sound(synthesize_screamer())
+            else:
+                sound = self._pcm_to_sound(synthesize_cue_pcm(cue_id))
             sound.set_volume(0.45)
         self._cue_cache[cue_id] = sound
         return sound
@@ -173,8 +187,12 @@ class PygameAudioAdapter(AudioPort):
             return
         pygame.mixer.stop()
         channel = pygame.mixer.Channel(AMBIENCE_CHANNEL)
-        channel.set_volume(0.55)
+        channel.set_volume(0.50)
         channel.play(self._ambience, loops=-1, fade_ms=1500)
+        if getattr(self, "_rain", None) is not None:
+            rain_ch = pygame.mixer.Channel(RAIN_CHANNEL)
+            rain_ch.set_volume(0.22)
+            rain_ch.play(self._rain, loops=-1, fade_ms=1800)
 
     def set_tension(self, voices: int) -> None:
         self._current_voices = voices

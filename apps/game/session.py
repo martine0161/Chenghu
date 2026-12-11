@@ -94,6 +94,8 @@ class GameSession:
         self.active_dialogue: ActiveDialogue | None = None
         self._answers_open_at = clock.now()
         self._announced_sectors: set[SectorId] = set()
+        self._tiger_buildup_sec: float = 0.0
+        self._dilation_sec: float = 0.0
         self.mistakes: list[str] = []
         self._mistake_cause = ""
         self._escaped = False
@@ -167,11 +169,28 @@ class GameSession:
         self._audio.set_tension(3)
         self._audio.play_cue("tiger_roar")
         self._flash = ("tiger", self._clock.now())
-        self.status_banner = ""
+        self._tiger_buildup_sec = 2.8
+        self._dilation_sec = 4.5
+        self.status_banner = "¡TRES VOCES! ¡EL TIGRE COBRA VIDA — CORRE A LA PUERTA!"
+
+    def time_dilation_strength(self) -> float:
+        """Smooth 0..1 Sandevistan-style time dilation strength during climax."""
+        if self._dilation_sec <= 0.0:
+            return 0.0
+        # 0.5s ramp-in from 4.5s down to 4.0s, 0.8s ramp-out below 0.8s
+        if self._dilation_sec > 4.0:
+            return max(0.0, min(1.0, (4.5 - self._dilation_sec) / 0.5))
+        if self._dilation_sec < 0.8:
+            return max(0.0, min(1.0, self._dilation_sec / 0.8))
+        return 1.0
 
     def _on_match_ended(self, event: MatchEnded) -> None:
         self._audio.set_tension(1)
-        self._audio.play_cue(f"ending_{self._ending_story()}")
+        if event.outcome == GameOutcome.DEFEAT_CAUGHT.value:
+            self._audio.play_cue("screamer")
+            self._flash = ("screamer", self._clock.now())
+        else:
+            self._audio.play_cue(f"ending_{self._ending_story()}")
         if self._archive is not None:
             snap = self._rumor.snapshot()
             self._archive.record(
@@ -217,7 +236,8 @@ class GameSession:
             GameOutcome.IN_PROGRESS,
             GameOutcome.CLIMAX_CHASE,
         ):
-            self._world.step_crowd(dt, snap.belief_voices)
+            env_scale = 1.0 - 0.65 * self.time_dilation_strength()
+            self._world.step_crowd(dt * env_scale, snap.belief_voices)
 
         if snap.outcome == GameOutcome.AWAKENING:
             self._world.step_awakening(dt)
@@ -242,7 +262,14 @@ class GameSession:
                 self._check_proximity_callouts(snap)
 
         if snap.outcome == GameOutcome.CLIMAX_CHASE:
-            caught, escaped = self._world.step_climax(dt)
+            if self._tiger_buildup_sec > 0.0:
+                self._tiger_buildup_sec = max(0.0, self._tiger_buildup_sec - dt)
+                climax_dt = dt * 0.15
+            else:
+                if self._dilation_sec > 0.0:
+                    self._dilation_sec = max(0.0, self._dilation_sec - dt)
+                climax_dt = dt * (1.0 - 0.65 * self.time_dilation_strength())
+            caught, escaped = self._world.step_climax(climax_dt)
             if caught:
                 self._caught = True
                 self._rumor.mark_caught_by_tiger()
@@ -299,6 +326,8 @@ class GameSession:
             if neighbour is not None and line is not None:
                 self._audio.play_cue(neighbour.speech_cue)
                 self.status_banner = f'Vecino: "{line}"'
+            else:
+                self.status_banner = "No hay nadie cerca con quien hablar."
             return
 
         sector_id = SectorId(target.sector_id)
@@ -312,12 +341,18 @@ class GameSession:
         elif target.kind == TargetKind.DECOY:
             self.status_banner = f"{sector.decoy_text} Esto no explica el rumor."
         elif target.kind == TargetKind.WITNESS:
+            if sector.state.value == "debunked":
+                self.status_banner = "Ya desmentiste a este testigo."
+                return
+            if sector.state.value == "convinced":
+                self.status_banner = "Este testigo no quiere hablar contigo; ya cree en el tigre."
+                return
             if sector_id not in self._announced_sectors:
                 self._announced_sectors.add(sector_id)
                 self._audio.play_cue(f"witness_{sector_id.value}")
             if sector.state.value != "clue_found":
                 self.status_banner = (
-                    f'"{sector.witness_claim}" Antes de discutirlo, busca una prueba cerca.'
+                    f'"{sector.witness_claim}" Necesitas encontrar más evidencias cerca.'
                 )
                 return
             self._ask(sector_id, step=0)

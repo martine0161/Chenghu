@@ -21,36 +21,34 @@ FLASH_TEXT = {
     "warning": "¡Cuidado! La gente empieza a murmurar",
     "error": "Ahora DOS personas aseguran que hay un tigre",
     "tiger": "TRES personas lo aseguran: ¡EL TIGRE ES REAL!",
+    "screamer": "¡EL TIGRE TE ALCANZÓ!",
 }
 
-PROVERB = "Si una persona dice que hay un tigre, no le crees. Si lo dicen tres, sí."
+PROVERB = "«Tres personas hacen un tigre»: si tres voces repiten una mentira, cobra vida."
 
 RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
     (
-        "LA HISTORIA",
+        "REGLAS",
         (
-            "En el mercado corre un rumor: «hay un tigre». Nadie lo ha visto.",
             PROVERB,
-            "Aquí, además, se vuelve real.",
+            "Tienes 5 minutos para investigar el mercado y frenar el rumor.",
         ),
         GOLD,
     ),
     (
-        "TU MISIÓN",
+        "CÓMO JUGAR",
         (
-            "Desmiente a 3 testigos antes de 5 minutos. Con cada uno:",
-            "1. Busca la prueba (con F brilla) y examínala con E.",
-            "2. Habla con el testigo y responde sus 2 preguntas (teclas 1, 2, 3).",
+            "1. Explora cada zona, pulsa F para ver pistas brillar y E para recogerlas.",
+            "2. Confronta al testigo (E) y usa tu prueba para refutarlo (teclas 1, 2, 3).",
         ),
         GOLD,
     ),
-    ("GANAS", ("si desmientes a los 3, o si escapas después de desmentir al menos a 1.",), GREEN),
+    ("VICTORIA", ("Desmiente a los 3 testigos (o escapa a la puerta si ya desmentiste al menos a 1).",), GREEN),
     (
-        "PIERDES",
+        "DERROTA",
         (
-            "si se acaba el tiempo, o si el rumor crece tanto que te alcanza.",
-            "Si fallas, callas o pasas 3 minutos sin avanzar, convences a otra persona.",
-            "Tu primer error es un aviso; luego cada testigo convence a 1. Con 3, hay tigre.",
+            "Se acaban los 5 minutos, o 3 voces creen el rumor y el tigre te alcanza.",
+            "Cada error o silencio suma voces al rumor (1.er fallo = aviso; con 3 voces, ¡huye!).",
         ),
         RED,
     ),
@@ -232,13 +230,26 @@ def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
         _centered(target, fonts.lg.render("« A    ¡ESQUIVA!    D »", True, WHITE), height // 2 - 23)
 
 
+_FLASH_COLORS: dict[str, tuple[int, int, int]] = {
+    "calm": (40, 190, 130),
+    "warning": (200, 120, 10),
+    "error": (190, 20, 20),
+    "tiger": (210, 10, 10),
+    "screamer": (235, 18, 18),
+}
+
+
 def draw_flash(target: pygame.Surface, fonts: Fonts, kind: str, strength: float) -> None:
     """A short full-screen reaction. It says who believes, never what comes next."""
-    color = {"calm": (40, 190, 130), "warning": (200, 120, 10), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
+    color = _FLASH_COLORS.get(kind, (190, 20, 20))
+    max_alpha = 60 if kind == "calm" else (190 if kind == "screamer" else 130)
     veil = pygame.Surface(target.get_size(), pygame.SRCALPHA)
-    veil.fill((*color, int((60 if kind == "calm" else 130) * strength)))
+    veil.fill((*color, int(max_alpha * strength)))
     target.blit(veil, (0, 0))
-    title = fit_text(fonts.lg, FLASH_TEXT[kind], WHITE, target.get_width() - 80)
+    text = FLASH_TEXT.get(kind)
+    if not text:
+        return
+    title = fit_text(fonts.lg, text, WHITE, target.get_width() - 80)
     alpha = int(255 * min(1.0, strength * 2))
     y = target.get_height() // 2 - 110
     band = pygame.Rect(0, y - 14, target.get_width(), title.get_height() + 28)

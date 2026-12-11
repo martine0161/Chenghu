@@ -66,7 +66,7 @@ def synthesize_heartbeat_loop(voices: int) -> np.ndarray:
 
 
 def synthesize_footstep() -> np.ndarray:
-    """Soft shoe on cobblestone."""
+    """Soft shoe on wet cobblestone."""
     rng = np.random.default_rng(5)
     total = int(SAMPLE_RATE * 0.11)
     t = np.arange(total) / SAMPLE_RATE
@@ -74,3 +74,31 @@ def synthesize_footstep() -> np.ndarray:
     thud = np.sin(2.0 * np.pi * 85.0 * t)
     wave = (1.6 * noise + 0.5 * thud) * np.exp(-42.0 * t)
     return (np.clip(wave, -1.0, 1.0) * 9000).astype(np.int16)
+
+
+def synthesize_rain_loop(seconds: float = 4.0) -> np.ndarray:
+    """Soft, continuous rain with subtle intensity swell."""
+    rng = np.random.default_rng(17)
+    total = int(SAMPLE_RATE * seconds)
+    t = np.arange(total) / SAMPLE_RATE
+    raw = rng.uniform(-1.0, 1.0, total)
+    # Gentle low-pass + high-pass feel: smooth out harshness while keeping rain hiss.
+    soft = np.convolve(raw, np.ones(7) / 7.0, mode="same")
+    swell = 0.85 + 0.15 * np.sin(2.0 * np.pi * (t / seconds))
+    wave = soft * swell * 0.38
+    return (np.clip(wave, -1.0, 1.0) * 12000).astype(np.int16)
+
+
+def synthesize_screamer() -> np.ndarray:
+    """Sudden, frightening tiger roar + dissonant sting for defeat."""
+    rng = np.random.default_rng(99)
+    total = int(SAMPLE_RATE * 1.1)
+    t = np.arange(total) / SAMPLE_RATE
+    # Growl + shriek sweep
+    roar_freq = 140.0 * np.exp(-1.4 * t) + 65.0
+    growl = np.sin(2.0 * np.pi * roar_freq * t)
+    sting = np.sin(2.0 * np.pi * 580.0 * t) * 0.35 + np.sin(2.0 * np.pi * 615.0 * t) * 0.35
+    noise = np.convolve(rng.uniform(-1.0, 1.0, total), np.ones(5) / 5.0, mode="same")
+    env = np.minimum(1.0, t / 0.025) * np.exp(-2.6 * t)
+    wave = (0.75 * growl + 0.65 * noise + 0.45 * sting) * env
+    return (np.clip(wave, -1.0, 1.0) * 26000).astype(np.int16)

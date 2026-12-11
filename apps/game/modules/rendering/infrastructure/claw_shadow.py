@@ -15,9 +15,16 @@ WALL_WIDTH = 9.0
 WALL_HEIGHT = 5.4
 WRIST = (-3.6, 1.5)
 
-# Each finger: start angle in radians (0 = right, pi/2 = up) and how much it hooks.
-_FINGERS = ((1.85, -0.42), (1.38, -0.40), (0.92, -0.38), (0.45, -0.36))
-_SEGMENTS = ((1.05, 0.36), (0.85, 0.27), (0.62, 0.17), (0.42, 0.08))
+# Each talon: start angle in radians (0 = right, pi/2 = up) and how sharply it hooks.
+# Four long, curved tiger talons plus a lower dewclaw give an unmistakable beast silhouette.
+_FINGERS = (
+    (1.78, -0.48),
+    (1.36, -0.45),
+    (0.95, -0.42),
+    (0.54, -0.38),
+    (0.12, -0.32),
+)
+_SEGMENTS = ((1.15, 0.34), (0.95, 0.23), (0.72, 0.12), (0.50, 0.03))
 
 
 @dataclass(frozen=True)
