@@ -11,3 +11,4 @@ run_worker_first = ["/api/*", "/health"]
 [[d1_databases]]
 binding = "DB"
 database_name = "chenghu"
+database_id = "b6b4aa85-e335-4a1f-a7ef-3cbb9f08d4cd"
