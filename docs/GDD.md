@@ -159,13 +159,17 @@ Simulated escape rate: 0% without dodging, about 66% with reaction times of
 
 | Ending | Condition | Presentation |
 |--------|-----------|--------------|
-| Full victory | All 3 calmed without the rumor growing | Dawn light |
-| Bitter victory | All 3 calmed after the rumor grew, or escaping with at least 1 calmed | Dawn light |
-| Defeat: tiger | Caught, out of chase time, or escaping with nobody calmed | Red sky, the tiger in front of the player |
-| Defeat: time | The 5:00 clock runs out | Ending screen and voice-over |
+| Full victory | All 3 calmed without the rumor growing | Dawn light, walking out |
+| Bitter victory | All 3 calmed after the rumor grew, or escaping with at least 1 calmed | Dawn light, walking out |
+| Defeat: tiger | Caught or out of chase time | The tiger shakes the player |
+| Defeat: escaped alone | Reaching the gate with nobody calmed | Red sky, walking out |
+| Defeat: time | The 5:00 clock runs out | The tiger shakes the player |
 
 Every ending screen shows the proverb, the reason for the result and what made
-the rumor grow.
+the rumor grow, over a scene that keeps playing: the player's character walking
+slowly out through the open gate, or the tiger on top of them, violent for the
+first seconds and gentle once the text is up
+(`rendering/infrastructure/ending_scene.py`).
 
 ## Audio
 
