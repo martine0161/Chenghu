@@ -40,6 +40,7 @@ class HudView:
     ending_lines: tuple[str, ...] = ()
     ending_story: str = ""
     escaped: bool = False
+    heard: tuple[str, ...] = ()
     stamina: float = 1.0
     exhausted: bool = False
     pouncing: bool = False

@@ -14,7 +14,7 @@ def test_a_proof_already_found_comes_first() -> None:
 def test_without_a_proof_in_hand_the_story_order_applies() -> None:
     states = {"prejudice": "debunked", "gossip": "pending", "condemnation": "pending"}
 
-    assert next_objective(ORDER, states) == ("gossip", "clue")
+    assert next_objective(ORDER, states, heard=("gossip",)) == ("gossip", "clue")
 
 
 def test_nothing_left_means_no_arrow() -> None:

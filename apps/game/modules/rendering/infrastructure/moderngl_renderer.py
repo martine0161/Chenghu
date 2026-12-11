@@ -934,7 +934,7 @@ class ModernGLStoryRenderer:
             )
 
             # 3 Scenes: Lanterns, Clues/Decoys (real props + Fear Vision light beams), Witnesses
-            objective = next_objective([layout[0] for layout in layouts], sector_states)
+            objective = next_objective([layout[0] for layout in layouts], sector_states, self._hud.heard)
             active_sector_id = objective[0] if objective else None
             if outcome == "awakening":
                 pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
@@ -1696,15 +1696,17 @@ class ModernGLStoryRenderer:
         elif outcome == "climax_chase":
             target_label, target_pos = "PORTÓN VERDE", gate_pos
         elif outcome == "in_progress":
-            objective = next_objective([layout[0] for layout in layouts], sector_states)
+            objective = next_objective([layout[0] for layout in layouts], sector_states, self._hud.heard)
             for sid, _, clue, _, witness in layouts:
                 if objective is None or sid != objective[0]:
                     continue
                 es_name = SECTOR_LABELS_ES.get(sid, sid.upper())
-                if objective[1] == "clue":
-                    target_label, target_pos = f"Paso 1 de 2: busca la prueba en {es_name}", clue
+                if objective[1] == "listen":
+                    target_label, target_pos = f"Paso 1 de 3: escucha al testigo de {es_name}", witness
+                elif objective[1] == "clue":
+                    target_label, target_pos = f"Paso 2 de 3: busca la prueba en {es_name}", clue
                 else:
-                    target_label, target_pos = f"Paso 2 de 2: interroga al testigo de {es_name}", witness
+                    target_label, target_pos = f"Paso 3 de 3: desmiente al testigo de {es_name}", witness
         if target_label is None or target_pos is None:
             return
         dx, dz = target_pos[0] - player_pos[0], target_pos[2] - player_pos[2]
