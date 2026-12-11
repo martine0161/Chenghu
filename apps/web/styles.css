@@ -74,6 +74,7 @@ section > * { max-width: 1040px; margin-left: auto; margin-right: auto; }
 kbd { font: 700 15px/1 "Schibsted", sans-serif; background: var(--paper); color: var(--night); border-radius: 5px; padding: 8px 10px; box-shadow: 0 3px 0 #8d8a9c; }
 
 details { margin-top: 48px; }
+details + details { margin-top: 20px; }
 summary { cursor: pointer; font-weight: 700; color: var(--lantern); }
 details p { margin-top: 14px; max-width: 65ch; }
 
