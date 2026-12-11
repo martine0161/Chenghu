@@ -7,6 +7,9 @@ from modules.world.public import Vec3
 from session import GameSession
 from shared.clock import FakeClock
 
+# A warning, a second believer, a right answer and a third believer.
+LOSE = [2, 2, 1, 2]
+
 
 def _walk_to(session: GameSession, clock: FakeClock, target_x: float, target_z: float) -> None:
     for _ in range(180):
@@ -61,11 +64,11 @@ def test_e2e_story_full_victory() -> None:
     assert session.ending_summary()[0].startswith("GANASTE")
 
 
-def test_e2e_one_mistake_gives_a_bitter_victory_that_names_it() -> None:
+def test_e2e_a_counted_mistake_gives_a_bitter_victory_that_names_it() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
 
-    _interrogate(session, clock, 0, [2, 1, 1])  # one wrong answer, then recover
+    _interrogate(session, clock, 0, [2, 2, 1, 1])  # a warning, a mistake, then recover
     for index in (1, 2):
         _interrogate(session, clock, index, [1, 1])
 
@@ -74,11 +77,11 @@ def test_e2e_one_mistake_gives_a_bitter_victory_that_names_it() -> None:
     assert any("la vendedora de sedas" in line for line in session.ending_summary())
 
 
-def test_e2e_second_mistake_releases_the_tiger_and_standing_still_is_death() -> None:
+def test_e2e_third_mistake_releases_the_tiger_and_standing_still_is_death() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
 
-    _interrogate(session, clock, 0, [2, 2])
+    _interrogate(session, clock, 0, LOSE)
 
     assert _outcome(session) == GameOutcome.CLIMAX_CHASE
     assert session.active_dialogue is None
@@ -96,7 +99,7 @@ def test_e2e_escaping_after_debunking_someone_is_a_bitter_victory() -> None:
     session = GameSession(clock=clock, skip_awakening=True)
 
     _interrogate(session, clock, 0, [1, 1])
-    _interrogate(session, clock, 1, [2, 2])
+    _interrogate(session, clock, 1, LOSE)
     assert _outcome(session) == GameOutcome.CLIMAX_CHASE
     _reach_open_gate(session, clock)
 
@@ -107,7 +110,7 @@ def test_e2e_escaping_without_debunking_anyone_is_a_defeat() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
 
-    _interrogate(session, clock, 0, [2, 2])
+    _interrogate(session, clock, 0, LOSE)
     _reach_open_gate(session, clock)
 
     assert _outcome(session) == GameOutcome.DEFEAT_CAUGHT
@@ -135,11 +138,9 @@ def test_e2e_the_chase_never_pushes_the_match_past_five_minutes() -> None:
     clock.advance(110.0)
     session.step()
     _interrogate(session, clock, 0, [1, 1])
-    clock.advance(110.0)  # a stall voice, and little time left
+    clock.advance(167.0)  # little time left
     session.step()
-    clock.advance(290.0 - 110.0 - 110.0 - 10.0)
-    session.step()
-    _interrogate(session, clock, 1, [2])
+    _interrogate(session, clock, 1, LOSE)
 
     rumor = session.snapshots()[0]
     assert rumor.outcome == GameOutcome.CLIMAX_CHASE
@@ -157,7 +158,7 @@ def test_e2e_the_chase_never_pushes_the_match_past_five_minutes() -> None:
 def test_e2e_a_chase_that_lasts_too_long_does_not_claim_a_catch() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _interrogate(session, clock, 0, [2, 2])
+    _interrogate(session, clock, 0, LOSE)
     session.snapshots()[1].tiger.windup_sec = 99.0
 
     clock.advance(30.0)
@@ -170,7 +171,7 @@ def test_e2e_a_chase_that_lasts_too_long_does_not_claim_a_catch() -> None:
 def test_e2e_two_mistakes_with_the_same_witness_are_told_once() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
-    _interrogate(session, clock, 0, [2, 2])
+    _interrogate(session, clock, 0, LOSE)
     _reach_open_gate(session, clock)
 
     reasons = session.ending_summary()[1:]

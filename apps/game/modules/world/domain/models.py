@@ -31,7 +31,7 @@ FOLLOW_DISTANCE = 3.0
 # After a catch the tiger stands here, facing the player, so it can be seen.
 CATCH_VIEW_DISTANCE = 3.0
 POUNCE_RANGE = 8.0
-POUNCE_WARNING_SEC = 0.75
+POUNCE_WARNING_SEC = 1.0
 POUNCE_COOLDOWN_SEC = 1.8
 POUNCE_STUMBLE_SEC = 0.7
 DODGE_DISTANCE = 1.3

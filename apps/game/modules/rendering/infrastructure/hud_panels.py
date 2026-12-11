@@ -18,6 +18,7 @@ RED = (255, 105, 95)
 # Each new believer is the proverb happening in front of the player.
 FLASH_TEXT = {
     "calm": "¡RUMOR CALMADO!",
+    "warning": "¡Cuidado! La gente empieza a murmurar",
     "error": "Ahora DOS personas aseguran que hay un tigre",
     "tiger": "TRES personas lo aseguran: ¡EL TIGRE ES REAL!",
 }
@@ -48,8 +49,8 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         "PIERDES",
         (
             "si se acaba el tiempo, o si el rumor crece tanto que te alcanza.",
-            "Si fallas, callas o pasas 2 minutos sin avanzar, convences a otra persona.",
-            "Ya hay 1 convencida; a la tercera, el tigre es real. Solo aguantas 1 error.",
+            "Si fallas, callas o pasas 3 minutos sin avanzar, convences a otra persona.",
+            "Tu primer error es solo un aviso. Con 3 convencidas, el tigre es real.",
         ),
         RED,
     ),
@@ -229,7 +230,7 @@ def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
 
 def draw_flash(target: pygame.Surface, fonts: Fonts, kind: str, strength: float) -> None:
     """A short full-screen reaction. It says who believes, never what comes next."""
-    color = {"calm": (40, 190, 130), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
+    color = {"calm": (40, 190, 130), "warning": (200, 120, 10), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
     veil = pygame.Surface(target.get_size(), pygame.SRCALPHA)
     veil.fill((*color, int((60 if kind == "calm" else 130) * strength)))
     target.blit(veil, (0, 0))

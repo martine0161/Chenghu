@@ -47,7 +47,8 @@ Its time limit is capped by the match clock, so a match never exceeds 5:00.
 
 - **Positive:** the rules are written on screen, every defeat has a stated cause,
   and difficulty is tunable through a few constants covered by simulation tests.
-- **Tradeoff:** a player gets only one mistake, which is demanding for a
-  first-time player.
+- **Update after playtesting:** one mistake was too harsh, so the first one is
+  now only a warning, the stall timer went from 120 s to 180 s, and the pounce
+  warning from 0.75 s to 1 s.
 - **Tradeoff:** recorded lines that no longer matched the new script were
   removed, so part of the dialogue is subtitles only.

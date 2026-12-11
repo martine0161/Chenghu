@@ -26,20 +26,20 @@ def test_session_awakening_transitions_to_in_progress_on_interact() -> None:
     assert session.snapshots()[0].outcome == GameOutcome.IN_PROGRESS
 
 
-def test_session_stall_triggers_climax_and_capture() -> None:
+def test_session_standing_idle_convinces_one_person_and_runs_out_of_time() -> None:
     clock = FakeClock()
     audio = NullAudioAdapter()
     session = GameSession(clock=clock, skip_awakening=True, audio=audio)
     tensions = []
-    for _ in range(260):
+    for _ in range(301):
         clock.advance(1.0)
         session.step()
         tensions.append(audio.tension)
     rumor_snap, _ = session.snapshots()
-    assert rumor_snap.outcome == GameOutcome.DEFEAT_CAUGHT
-    assert max(tensions) == 3
+    assert rumor_snap.outcome == GameOutcome.DEFEAT_TIMEOUT
+    assert max(tensions) == 2
     assert audio.tension == 1
-    assert "tiger_roar" in audio.cues_played
+    assert "tiger_roar" not in audio.cues_played
 
 
 def test_session_awakening_requires_looking_at_friend() -> None:
@@ -67,7 +67,7 @@ def test_session_proximity_callout_and_interact_prompt_do_not_give_clues_away() 
     assert "guide_start" in audio.cues_played
 
     # Walk down the street until the first witness is within earshot.
-    for _ in range(22):
+    for _ in range(34):
         clock.advance(0.1)
         session.step(forward=1.0)
     assert "witness_prejudice" in audio.cues_played

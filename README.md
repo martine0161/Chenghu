@@ -19,7 +19,7 @@ becomes real.
 1. Find the proof at each of the 3 scenes (`F` makes it glow) and examine it (`E`).
 2. Question the witness: first doubt the story, then show what it really was.
 3. **You win** by debunking all three. **You lose** if the 5 minutes run out or
-   the tiger catches you. A second mistake releases it: sprint to the gate and
+   the tiger catches you. Your first mistake is only a warning; the third releases it: sprint to the gate and
    dodge its pounces. Escaping only counts if you debunked at least one witness.
 
 Full rules in the [GDD](docs/GDD.md).

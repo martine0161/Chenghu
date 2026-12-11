@@ -29,6 +29,9 @@ from shared.events import EventBus
 
 from packages.contracts import EndingType, MatchResultCreate
 
+FRIEND_GREETING = "¡Ey! Dicen que hay un tigre. Nadie lo vio... pero ya todos lo repiten."
+# Close enough to see who is talking.
+CALLOUT_RADIUS = 6.0
 QUESTION_SEC = 30.0
 # How long the drawing of a proof stays on screen.
 CLUE_CARD_SEC = 7.0
@@ -248,7 +251,7 @@ class GameSession:
             info = snap.sectors[sid]
             if info.state.value not in ("pending", "clue_found"):
                 continue
-            if wsnap.player.pos.distance_xz(layout.witness_pos) <= 10.5:
+            if wsnap.player.pos.distance_xz(layout.witness_pos) <= CALLOUT_RADIUS:
                 self._announced_sectors.add(sid)
                 self._audio.play_cue(f"witness_{sid.value}")
                 if not clue_pending:
@@ -354,10 +357,13 @@ class GameSession:
         dialogue.deadline = self._clock.now() + QUESTION_SEC
         speaker = dialogue.speaker[0].lower() + dialogue.speaker[1:]
         self._mistake_cause = f"{what} {speaker}".replace(" a el ", " al ")
-        self._flash = ("error", self._clock.now())
         self._audio.play_cue("rumor_grows")
         self._audio.play_cue(voice_cue)
-        self._rumor.make_mistake(self._mistake_cause)
+        # A new believer replaces this flash with its own while the answer is processed.
+        self._flash = ("error", self._clock.now())
+        if self._rumor.answer_wrong(self._mistake_cause):
+            self._flash = ("warning", self._clock.now())
+            self._mistake_cause = ""
 
     def time_to_answer(self) -> float:
         """Fraction of the answering time left, from 1.0 down to 0.0."""
@@ -428,7 +434,7 @@ class GameSession:
         if snap.outcome == GameOutcome.AWAKENING:
             if self._world.is_facing_friend():
                 return [
-                    'Amigo: "¡Ey! Dicen que hay un tigre. Nadie lo vio... pero ya todos lo repiten."',
+                    f'Amigo: "{FRIEND_GREETING}"',
                     "Pulsa [E] para levantarte y averiguar la verdad.",
                 ]
             return [

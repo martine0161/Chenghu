@@ -73,6 +73,13 @@ class RumorService:
         for event in self._state.make_mistake(reason):
             self._event_bus.publish(event)
 
+    def answer_wrong(self, reason: str) -> bool:
+        """Return True when the mistake was only a warning."""
+        had_warning = self._state.warnings_left
+        for event in self._state.answer_wrong(reason):
+            self._event_bus.publish(event)
+        return self._state.warnings_left < had_warning
+
     def mark_caught_by_tiger(self) -> None:
         for event in self._state.mark_caught_by_tiger():
             self._event_bus.publish(event)

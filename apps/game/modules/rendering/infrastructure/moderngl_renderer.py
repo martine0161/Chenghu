@@ -31,6 +31,7 @@ from .hud_panels import (
 )
 from .objective import next_objective
 from .scenery import GARLAND_ROWS, build_town, rope_points
+from .screen import fit_viewport
 from .shaders import (
     MAX_BLOBS,
     SCENE_FRAG,
@@ -278,6 +279,7 @@ class ModernGLStoryRenderer:
         self._ending_since: float | None = None
         self._paused = False
         self._hidden = hidden
+        self._fullscreen = False
         self._cursor_grabbed = False
         self._fov = 70.0
         self._dialogue_reveal = 0.0
@@ -1013,7 +1015,7 @@ class ModernGLStoryRenderer:
         # Pass 3: Fullscreen Post-Processing (Bloom + Fear Vision + Vignette + Dizzy + ACES)
         self.ctx.disable(moderngl.DEPTH_TEST)
         glow = self._bloom.render(self._fbo_color) if settings.bloom else None
-        self.ctx.screen.use()
+        self._use_screen()
         self._fbo_color.use(0)
         if glow is not None:
             glow.use(3)
@@ -1544,6 +1546,26 @@ class ModernGLStoryRenderer:
             box.blit(fit_text(self._font_xs, text, color, 362), (14, 36 + row * 24))
         self._hud_surface.blit(box, (self.width - 406, 96))
 
+    def toggle_fullscreen(self) -> None:
+        """Switch between the window and the whole desktop; the picture is scaled."""
+        window = pygame.Window.from_display_module()
+        if self._fullscreen:
+            window.set_windowed()
+        else:
+            window.set_fullscreen(desktop=True)
+        self._fullscreen = not self._fullscreen
+
+    def _use_screen(self) -> None:
+        self.ctx.screen.use()
+        if not self._fullscreen:
+            self.ctx.viewport = (0, 0, self.width, self.height)
+            return
+        size = pygame.display.get_window_size()
+        # Paint the side bars black before drawing inside them.
+        self.ctx.viewport = (0, 0, *size)
+        self.ctx.clear(0.0, 0.0, 0.0, 1.0)
+        self.ctx.viewport = fit_viewport((self.width, self.height), size)
+
     def _fonts(self) -> Fonts:
         return Fonts(xs=self._font_xs, sm=self._font_sm, md=self._font_md, lg=self._font_lg)
 
@@ -1555,7 +1577,7 @@ class ModernGLStoryRenderer:
         self._hud_surface.blit(title, ((self.width - title.get_width()) // 2, 46))
         bottom = draw_rules_card(self._hud_surface, self._fonts(), 104)
         rows = (
-            (self._font_md, "[ESC] Continuar    [R] Reiniciar    [Q] Salir", (240, 240, 245), 22),
+            (self._font_md, "[ESC] Continuar    [R] Reiniciar    [Q] Salir    [F11] Pantalla completa", (240, 240, 245), 22),
             (self._font_sm, "WASD mover · Shift correr · Mouse mirar · F Vista del Miedo", (190, 195, 215), 66),
             (self._font_sm, "F1 a F9: activar y desactivar técnicas gráficas", (228, 196, 128), 98),
         )
@@ -1581,7 +1603,7 @@ class ModernGLStoryRenderer:
         bottom = draw_rules_card(self._hud_surface, self._fonts(), 140)
 
         keys = self._font_sm.render(
-            "WASD mover · Mouse mirar · Shift correr · F Vista del Miedo · E usar", True, (190, 195, 215)
+            "WASD mover · Mouse mirar · Shift correr · F Vista del Miedo · E usar · F11 pantalla completa", True, (190, 195, 215)
         )
         self._hud_surface.blit(keys, ((self.width - keys.get_width()) // 2, bottom + 18))
         cta = self._font_md.render("[ Pulsa ESPACIO para despertar ]", True, (90, 245, 185))

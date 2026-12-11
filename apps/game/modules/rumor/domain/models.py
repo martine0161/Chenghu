@@ -86,10 +86,11 @@ class RumorState:
     """Aggregate root governing the 5-minute story, 3 scenes, and 4 outcomes."""
 
     match_duration_sec: float = 300.0
-    panic_interval_sec: float = 120.0
+    panic_interval_sec: float = 180.0
     climax_duration_sec: float = 14.0
     max_voices: int = 3
     belief_voices: int = 1
+    warnings_left: int = 1
     elapsed_sec: float = 0.0
     climax_remaining_sec: float = 0.0
     _stall_timer_sec: float = 0.0
@@ -151,6 +152,13 @@ class RumorState:
         if self.outcome != GameOutcome.IN_PROGRESS:
             return []
         return self._escalate_belief(reason)
+
+    def answer_wrong(self, reason: str) -> list[DomainEvent]:
+        """The first wrong answer of a match only warns; the next ones feed the rumor."""
+        if self.outcome == GameOutcome.IN_PROGRESS and self.warnings_left > 0:
+            self.warnings_left -= 1
+            return []
+        return self.make_mistake(reason)
 
     def _check_story_completion(self) -> list[DomainEvent]:
         if self.resolved_count < len(self.sectors):

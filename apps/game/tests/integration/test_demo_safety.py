@@ -42,6 +42,9 @@ def test_silence_counts_as_a_mistake() -> None:
 
     clock.advance(30.1)
     session.step()
+    assert session.snapshots()[0].belief_voices == 1  # only a warning
+    clock.advance(30.1)
+    session.step()
 
     assert session.snapshots()[0].belief_voices == 2
     assert session.active_dialogue is not None
@@ -132,13 +135,14 @@ def test_pressing_an_answer_twice_costs_only_one_mistake() -> None:
     clock.advance(0.2)
     session.choose_dialogue_option(2)
 
-    assert session.snapshots()[0].belief_voices == 2
+    assert session.snapshots()[0].belief_voices == 1
     assert session.active_dialogue is not None
+    assert len(session.active_dialogue.answers) == 2
 
     clock.advance(1.0)
     session.choose_dialogue_option(2)
 
-    assert session.snapshots()[0].belief_voices == 3
+    assert session.snapshots()[0].belief_voices == 2
 
 
 def test_a_double_press_does_not_answer_the_next_question() -> None:
@@ -215,7 +219,7 @@ def test_every_new_believer_is_announced() -> None:
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True)
 
-    clock.advance(120.1)
+    clock.advance(180.1)
     session.step()
 
     flash = session.flash()
