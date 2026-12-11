@@ -72,4 +72,6 @@ class HudView:
     chase_time_left: float = 0.0
     escape_wins: bool = True
     clue_card: str | None = None
+    # (x, z, strength) the floor trail leads to
+    trail: tuple[float, float, float] | None = None
     clue_card_text: str = ""

@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from .crowd import (
+    FOCUS_DEG,
+    TALK_RADIUS,
     Townsperson,
     default_townsfolk,
     make_way,
@@ -18,6 +20,7 @@ from .geometry import Vec3
 from .viewpoint import angle_match, view_pitch, view_yaw
 
 BODY_DISTANCE = 0.8
+UNDERFOOT = 0.6
 # Farther than this from a picture, the player is not looking at it.
 PUZZLE_RANGE = 9.0
 TIGER_WINDUP_SEC = 1.5
@@ -361,8 +364,24 @@ class WorldState:
     def nearby_townsperson(self) -> Townsperson | None:
         return nearest_townsperson(self.townsfolk, self.player.pos)
 
-    def talk_to_townsperson(self, voices: int) -> str | None:
-        person = self.nearby_townsperson()
+    def angle_off_view(self, pos: Vec3) -> float:
+        """Degrees between where the player looks and where ``pos`` is."""
+        if self.player.pos.distance_xz(pos) < UNDERFOOT:
+            return 0.0  # right at their feet: there is no direction to speak of
+        return abs((self._yaw_to(pos) - self.player.yaw_deg + 180.0) % 360.0 - 180.0)
+
+    def townsperson_in_view(self) -> Townsperson | None:
+        """The neighbour within reach that the player is looking at."""
+        facing = [
+            (angle, person.ident, person)
+            for person in self.townsfolk
+            if person.pos.distance_xz(self.player.pos) <= TALK_RADIUS
+            and (angle := self.angle_off_view(person.pos)) <= FOCUS_DEG
+        ]
+        return min(facing)[2] if facing else None
+
+    def talk_to_townsperson(self, voices: int, person: Townsperson | None = None) -> str | None:
+        person = person or self.nearby_townsperson()
         return None if person is None else speak(person, voices)
 
     def _collides_with_walls(self, x: float, z: float) -> bool:

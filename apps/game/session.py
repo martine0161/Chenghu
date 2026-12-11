@@ -31,7 +31,14 @@ from modules.rumor.public import (
     ending_story,
     reply_cue,
 )
-from modules.world.public import InteractableTarget, TargetKind, Vec3, WorldService, WorldSnapshot
+from modules.world.public import (
+    InteractableTarget,
+    TargetKind,
+    Townsperson,
+    Vec3,
+    WorldService,
+    WorldSnapshot,
+)
 from shared.clock import ClockPort
 from shared.events import EventBus
 
@@ -59,6 +66,11 @@ CLUE_CARD_SEC = 7.0
 CLUE_CARD_REACH = 1.5
 # A message older than this is stale and leaves the screen.
 BANNER_SEC = 8.0
+# The floor trail is help for whoever is stuck: it waits this long on one step,
+# fades in, and leaves once the player is this close.
+TRAIL_AFTER_SEC = 12.0
+TRAIL_FADE_SEC = 1.5
+TRAIL_ARRIVED = 3.5
 FLASH_SEC = 3.0
 # After picking an answer the options move, so a double press would pick one blind.
 ANSWER_LOCK_SEC = 1.0
@@ -136,6 +148,9 @@ class GameSession:
         self.active_dialogue: ActiveDialogue | None = None
         self._answers_open_at = clock.now()
         self._announced_sectors: set[SectorId] = set()
+        # The current story step, and since when the player has been on it.
+        self._step: tuple[str, str] | None = None
+        self._step_since = 0.0
         # Angle hunt: since when each proof is waiting, and which are understood.
         self._hunt_since: dict[SectorId, float] = {}
         self._solved: set[SectorId] = set()
@@ -269,6 +284,8 @@ class GameSession:
             return
 
         snap = self._rumor.update()
+        if (step := self._next_step()) != self._step:
+            self._step, self._step_since = step, now
         if snap.outcome in (
             GameOutcome.AWAKENING,
             GameOutcome.IN_PROGRESS,
@@ -443,15 +460,15 @@ class GameSession:
             return
 
         target = self.nearest_target()
+        if (looked_at := self._neighbour_in_focus(target)) is not None:
+            self._hear(looked_at, snap.belief_voices)
+            return
         if target is None and (early := self._too_early()):
             self.status_banner = early
             return
         if target is None or target.sector_id is None:
-            neighbour = self._world.nearby_townsperson()
-            line = self._world.talk_to_townsperson(snap.belief_voices)
-            if neighbour is not None and line is not None:
-                self._audio.play_cue(neighbour.speech_cue)
-                self.status_banner = f'Vecino: "{line}"'
+            if (neighbour := self._world.nearby_townsperson()) is not None:
+                self._hear(neighbour, snap.belief_voices)
             return
 
         sector_id = SectorId(target.sector_id)
@@ -634,6 +651,67 @@ class GameSession:
             None,
         )
 
+    def _hear(self, neighbour: Townsperson, voices: int) -> None:
+        line = self._world.talk_to_townsperson(voices, neighbour)
+        if line is not None:
+            self._audio.play_cue(neighbour.speech_cue)
+            self.status_banner = f'Vecino: "{line}"'
+
+    def _neighbour_in_focus(self, target: InteractableTarget | None) -> Townsperson | None:
+        """The neighbour the player is looking at, even right beside a scene object."""
+        person = self._world.townsperson_in_view()
+        if person is None:
+            return None
+        if target is None:  # maybe something of a later scene
+            states = {sid.value: s.state.value for sid, s in self._rumor.snapshot().sectors.items()}
+            target = self._world.nearest_interactable(states)
+        if target is None or target.sector_id is None:
+            return person
+        layout = next(
+            lay for lay in self._world.snapshot().layouts if lay.sector_id == target.sector_id
+        )
+        thing = {
+            TargetKind.CLUE: layout.clue_pos,
+            TargetKind.DECOY: layout.decoy_pos,
+            TargetKind.WITNESS: layout.witness_pos,
+        }[target.kind]
+        if self._world.angle_off_view(thing) <= self._world.angle_off_view(person.pos):
+            return None
+        return person
+
+    def _next_step(self) -> tuple[str, str] | None:
+        """Where the story goes next: (scene, what to do there)."""
+        current = self.current_sector()
+        if current is None:
+            return None
+        if self._rumor.snapshot().sectors[current].state.value == "clue_found":
+            return current.value, "witness" if current in self._solved else "angle"
+        return current.value, "clue" if current in self._announced_sectors else "listen"
+
+    def guide_trail(self) -> tuple[float, float, float] | None:
+        """(x, z, strength) the floor trail leads to, when the player needs it."""
+        snap = self._rumor.snapshot()
+        step = self._next_step()
+        if (
+            not self.started
+            or snap.outcome != GameOutcome.IN_PROGRESS
+            or self.active_dialogue is not None
+            or self._reveal is not None
+            or step is None
+            or step[1] == "angle"  # that one is a puzzle, with its own hint
+        ):
+            return None
+        waited = self._clock.now() - self._step_since if step == self._step else 0.0
+        strength = max(0.0, min(1.0, (waited - TRAIL_AFTER_SEC) / TRAIL_FADE_SEC))
+        if self.nearest_target() is None and self._too_early():
+            strength = 1.0  # the message just told them to follow it
+        world = self._world.snapshot()
+        layout = next(lay for lay in world.layouts if lay.sector_id == step[0])
+        goal = layout.clue_pos if step[1] == "clue" else layout.witness_pos
+        if strength <= 0.0 or world.player.pos.distance_xz(goal) <= TRAIL_ARRIVED:
+            return None
+        return goal.x, goal.z, strength
+
     def nearest_target(self) -> InteractableTarget | None:
         """What the player can use right now: only things of the current scene."""
         current = self.current_sector()
@@ -654,7 +732,7 @@ class GameSession:
             return ""
         speaker = INTERROGATIONS[current].speaker
         who = f"{speaker[0].lower()}{speaker[1:]}"
-        return f"Todavía no. Primero desmiente a {who}: sigue la flecha.".replace(" a el ", " al ")
+        return f"Todavía no. Primero desmiente a {who}: sigue las flechas del suelo.".replace(" a el ", " al ")
 
     def prompt_lines(self) -> list[str]:
         if not self.started:
@@ -678,6 +756,8 @@ class GameSession:
         if self._reveal is not None:
             return [self._fresh_banner()]
         target = self.nearest_target()
+        if self._neighbour_in_focus(target) is not None:
+            return ["Pulsa [E] para escuchar al vecino", self._fresh_banner()]
         if target is not None:
             action = "hablar con el testigo" if target.kind == TargetKind.WITNESS else "examinar el objeto"
             tip = self._fresh_banner()

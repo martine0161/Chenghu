@@ -80,8 +80,14 @@ class WorldService:
     def nearby_townsperson(self) -> Townsperson | None:
         return self._state.nearby_townsperson()
 
-    def talk_to_townsperson(self, voices: int) -> str | None:
-        return self._state.talk_to_townsperson(voices)
+    def talk_to_townsperson(self, voices: int, person: Townsperson | None = None) -> str | None:
+        return self._state.talk_to_townsperson(voices, person)
+
+    def townsperson_in_view(self) -> Townsperson | None:
+        return self._state.townsperson_in_view()
+
+    def angle_off_view(self, pos: Vec3) -> float:
+        return self._state.angle_off_view(pos)
 
     def teleport_player(self, pos: Vec3) -> None:
         self._state.player.pos = pos

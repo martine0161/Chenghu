@@ -182,6 +182,11 @@ first seconds and gentle once the text is up
 - A light drizzle falls around the player and clears when the truth wins.
 - A wooden sign over each witness names the place, using the same name as the guide.
 - While a proof is open, the neighbours walk out of the line of sight to it.
+- After 12 seconds on the same step, or at a scene whose turn has not come, faint
+  gold chevrons on the floor lead the way. They fade out on arrival and never show
+  during the angle puzzle.
+- `E` acts on what the player looks at: a neighbour in the middle of the view is
+  heard even right beside a proof or a witness.
 - If the tiger catches the player, it screams over a red flash and the ambience
   fades out; the narrator waits for the scream to end.
 

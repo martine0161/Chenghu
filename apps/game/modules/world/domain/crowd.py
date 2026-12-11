@@ -9,6 +9,8 @@ from .geometry import Vec3
 
 NOTICE_RADIUS = 1.9
 TALK_RADIUS = 2.8
+# A neighbour this close to the middle of the view is who the player means.
+FOCUS_DEG = 35.0
 FLEE_SPEED = 3.6
 SPEECH_SECONDS = 4.5
 STREET_HALF_X = 8.8
