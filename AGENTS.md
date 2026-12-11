@@ -57,7 +57,7 @@ node apps/web/tests/e2e_portal.mjs
 
 - **3D Rendering Gate (PyGame + ModernGL):** Every PR touching `modules/rendering/` MUST pass automated **framebuffer pixel-readback assertions** (`test_moderngl_renderer.py` verifying non-black frames, distinct states across Title / Street / Fear Vision / Interrogation / Climax, and valid normalized `.glb` assets) AND visual screenshot inspection before claiming completion.
 - **Spatial & Controls Gate:** Every PR touching `modules/world/` or input MUST verify directional movement (including right-hand strafe `D`/`A`), collision-free story waypoints, and E2E match endings.
-- **Web + API Gate (Playwright):** Every PR touching `apps/web/` or `apps/api/` MUST pass the Playwright E2E check (`apps/web/tests/e2e_portal.mjs`) verifying zero console errors, zero failed HTTP requests, and live rendering of `/api/stats` and `/api/matches`.
+- **Web + API Gate (Playwright):** Every PR touching `apps/web/` or `apps/api/` MUST pass the Playwright E2E check (`apps/web/tests/e2e_portal.mjs`) verifying zero console errors, zero failed HTTP requests, both download buttons and the admin button. The public page must not show results; they are only in `/admin`.
 
 ## 6. Language Conventions
 

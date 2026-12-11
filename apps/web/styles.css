@@ -23,6 +23,7 @@ h1, h2, h3 { font-family: "Shoulders", Impact, sans-serif; font-weight: 800; lin
 h2 { font-size: clamp(40px, 6vw, 64px); margin-bottom: 40px; }
 h3 { font-size: 30px; margin-bottom: 8px; }
 .muted { color: var(--muted); }
+.topbar .admin-link { border: 2px solid var(--paper); border-radius: 6px; padding: 0 12px; }
 
 .hero {
   position: relative;
@@ -88,34 +89,13 @@ section > * { max-width: 1040px; margin-left: auto; margin-right: auto; }
 .keys span { display: flex; gap: 4px; }
 kbd { font: 700 15px/1 "Schibsted", sans-serif; background: var(--paper); color: var(--night); border-radius: 5px; padding: 8px 10px; box-shadow: 0 3px 0 #8d8a9c; }
 
-details { margin-top: 48px; }
-summary { cursor: pointer; font-weight: 700; color: var(--lantern); }
-details p { margin-top: 14px; max-width: 65ch; }
-
-.totals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 56px; }
-.totals div { display: flex; flex-direction: column-reverse; }
-.totals dt { color: var(--muted); font-size: 16px; }
-.totals dd { font: 800 64px/1 "Shoulders", Impact, sans-serif; font-variant-numeric: tabular-nums; }
-
-.boards { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
-.boards article { background: var(--street); border-radius: 10px; padding: 28px; border-top: 6px solid var(--lantern); }
-.boards .lost { border-top-color: var(--red); }
-.board, .recent-list { list-style: none; }
-.board { max-height: 420px; overflow-y: auto; margin-top: 12px; }
-.board li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; }
-.board strong { overflow-wrap: anywhere; min-width: 0; }
-.board span { color: var(--muted); font-size: 15px; white-space: nowrap; }
-.recent-list { margin-top: 14px; }
-.recent-list li { padding: 6px 0; overflow-wrap: anywhere; }
-#stats-status { margin-top: 24px; font-size: 14px; }
-
 footer { padding: 40px var(--gutter); background: var(--street); color: var(--muted); font-size: 15px; text-align: center; }
 
 @media (max-width: 720px) {
-  .steps, .boards, .options { grid-template-columns: 1fr; }
+  .steps, .options { grid-template-columns: 1fr; }
   .options article { padding: 22px; }
   .downloads { flex-direction: column; }
-  .keys, .totals { grid-template-columns: 1fr 1fr; }
+  .keys { grid-template-columns: 1fr 1fr; }
   .topbar { gap: 18px; justify-content: center; }
   .btn { width: 100%; text-align: center; }
 }

@@ -19,13 +19,19 @@ function fakeD1() {
   return { prepare: (sql) => statement(sql) };
 }
 
-const env = () => ({ DB: fakeD1(), ASSETS: { fetch: async () => new Response("page") } });
+const env = () => ({
+  DB: fakeD1(),
+  ASSETS: { fetch: async () => new Response("page") },
+  ADMIN_PASSWORD: "tigre-secreto",
+});
 const call = (e, path, init) => worker.fetch(new Request(`https://x.test${path}`, init), e);
 const post = (e, body) =>
   call(e, "/api/matches", {
     method: "POST",
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
+const basic = (password) => ({ Authorization: `Basic ${btoa(`admin:${password}`)}` });
+const read = (e, path) => call(e, path, { headers: basic("tigre-secreto") });
 const match = {
   player_alias: "Ana",
   outcome: "victory_full",
@@ -42,18 +48,18 @@ test("a result is stored and listed newest first", async () => {
   assert.equal(saved.id, 1);
   assert.ok(!Number.isNaN(Date.parse(saved.created_at)));
   await post(e, { ...match, player_alias: "Luis", outcome: "defeat_caught" });
-  const list = await (await call(e, "/api/matches?limit=5")).json();
+  const list = await (await read(e, "/api/matches?limit=5")).json();
   assert.deepEqual(list.map((m) => m.player_alias), ["Luis", "Ana"]);
 });
 
 test("stats count each ending and keep the fastest full victory", async () => {
   const e = env();
-  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 0);
+  assert.equal((await (await read(e, "/api/stats")).json()).total_matches, 0);
   await post(e, match);
   await post(e, { ...match, elapsed_sec: 120 });
   await post(e, { ...match, outcome: "defeat_caught", elapsed_sec: 60 });
   await post(e, { ...match, outcome: "defeat_timeout", elapsed_sec: 300 });
-  assert.deepEqual(await (await call(e, "/api/stats")).json(), {
+  assert.deepEqual(await (await read(e, "/api/stats")).json(), {
     total_matches: 4,
     victory_full_count: 2,
     victory_bitter_count: 0,
@@ -78,7 +84,7 @@ test("invalid results are rejected and nothing is stored", async () => {
     "x".repeat(5000),
   ];
   for (const body of bad) assert.equal((await post(e, body)).status, 422, JSON.stringify(body));
-  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 0);
+  assert.equal((await (await read(e, "/api/stats")).json()).total_matches, 0);
 });
 
 test("unknown API routes are 404 and everything else is the web page", async () => {
@@ -88,8 +94,6 @@ test("unknown API routes are 404 and everything else is the web page", async () 
   assert.deepEqual(await (await call(e, "/health")).json(), { status: "ok" });
 });
 
-const adminEnv = () => ({ ...env(), ADMIN_PASSWORD: "tigre-secreto" });
-const basic = (password) => ({ Authorization: `Basic ${btoa(`admin:${password}`)}` });
 const remove = (e, id, headers) =>
   call(e, "/admin/delete", {
     method: "POST",
@@ -98,7 +102,7 @@ const remove = (e, id, headers) =>
   });
 
 test("the admin panel needs the password", async () => {
-  const e = adminEnv();
+  const e = env();
   for (const headers of [{}, basic("wrong"), { Authorization: "Basic %%%" }]) {
     const res = await call(e, "/admin", { headers });
     assert.equal(res.status, 401);
@@ -108,11 +112,12 @@ test("the admin panel needs the password", async () => {
 });
 
 test("without a configured password the panel stays closed", async () => {
-  assert.equal((await call(env(), "/admin", { headers: basic("") })).status, 401);
+  const e = { ...env(), ADMIN_PASSWORD: undefined };
+  assert.equal((await call(e, "/admin", { headers: basic("") })).status, 401);
 });
 
 test("the panel lists every result and escapes player names", async () => {
-  const e = adminEnv();
+  const e = env();
   await post(e, { ...match, player_alias: "<script>x</script>" });
   await post(e, match);
   const html = await (await call(e, "/admin", { headers: basic("tigre-secreto") })).text();
@@ -122,16 +127,16 @@ test("the panel lists every result and escapes player names", async () => {
 });
 
 test("the admin can delete a fake result, but another site cannot", async () => {
-  const e = adminEnv();
+  const e = env();
   await post(e, match);
   assert.equal((await remove(e, 1, { Origin: "https://evil.test" })).status, 403);
-  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 1);
+  assert.equal((await (await read(e, "/api/stats")).json()).total_matches, 1);
   assert.equal((await remove(e, 1)).status, 303);
-  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 0);
+  assert.equal((await (await read(e, "/api/stats")).json()).total_matches, 0);
 });
 
 test("results download as a spreadsheet that cannot run formulas", async () => {
-  const e = adminEnv();
+  const e = env();
   await post(e, { ...match, player_alias: '=1+1,"x"' });
   const res = await call(e, "/admin/results.csv", { headers: basic("tigre-secreto") });
   assert.match(res.headers.get("Content-Type"), /text\/csv/);
@@ -147,8 +152,20 @@ test("many viewers share one database read", async () => {
     reads += 1;
     return prepare(sql);
   };
-  for (let i = 0; i < 20; i++) await call(e, "/api/stats");
+  for (let i = 0; i < 20; i++) await read(e, "/api/stats");
   assert.equal(reads, 1);
   await post(e, match);
-  assert.equal((await (await call(e, "/api/stats")).json()).total_matches, 2);
+  assert.equal((await (await read(e, "/api/stats")).json()).total_matches, 2);
+});
+
+test("only the admin can read results; anyone's game can still send them", async () => {
+  const e = env();
+  assert.equal((await post(e, match)).status, 201);
+  for (const path of ["/api/matches", "/api/stats"]) {
+    assert.equal((await call(e, path)).status, 401, path);
+    assert.equal((await call(e, path, { headers: basic("wrong") })).status, 401, path);
+    assert.equal((await read(e, path)).status, 200, path);
+    // A cached answer must not leak to someone without the password.
+    assert.equal((await call(e, path)).status, 401, path);
+  }
 });

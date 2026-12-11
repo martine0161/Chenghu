@@ -15,7 +15,7 @@ async function digest(text) {
 }
 
 /** Compares digests in full, so the answer time says nothing about the password. */
-async function allowed(request, password) {
+export async function allowed(request, password) {
   const [scheme, encoded] = (request.headers.get("Authorization") ?? "").split(" ");
   if (!password || scheme !== "Basic" || !encoded) return false;
   let typed;
@@ -92,7 +92,7 @@ td.name{white-space:normal;overflow-wrap:anywhere;font-weight:600}
 button{background:none;border:1px solid #e04f5f;color:#e04f5f;border-radius:6px;padding:.25rem .6rem;cursor:pointer}
 </style></head><body>
 <h1>Resultados de Chenghu</h1>
-<a href="/admin/results.csv">Descargar en Excel (CSV)</a>
+<a href="/admin/results.csv">Descargar en Excel (CSV)</a> &nbsp; <a href="/admin">Actualizar</a> &nbsp; <a href="/">Volver a la página</a>
 <div class="totals">
 <div><b>${players}</b>jugadores</div>
 <div><b>${matches.length}</b>partidas</div>
