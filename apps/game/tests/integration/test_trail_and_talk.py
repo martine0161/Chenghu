@@ -136,3 +136,16 @@ def test_the_chevrons_lead_towards_the_goal_and_stop_short_of_it() -> None:
     assert [z for _, z, _, _ in chevrons] == sorted((z for _, z, _, _ in chevrons), reverse=True)
     assert all(x == pytest.approx(0.0) and -17.5 < z < 0.0 for x, z, _, _ in chevrons)
     assert trail_chevrons((0.0, 0.0), (0.0, -3.0), 0.0) == []
+
+
+def test_the_trail_stays_while_the_player_follows_it_from_the_wrong_scene() -> None:
+    session, clock, _ = _session()
+    _wait(session, clock, 1)
+    later = session.snapshots()[1].layouts[1].clue_pos
+    _stand(session, (later.x - 2.0, later.z), later)
+    _wait(session, clock, 1)
+
+    _stand(session, (0.0, -2.0), later)  # walking back, away from the wrong scene
+    _wait(session, clock, 1)
+
+    assert session.guide_trail()[2] == pytest.approx(1.0)

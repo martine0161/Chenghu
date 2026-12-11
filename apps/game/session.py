@@ -286,6 +286,9 @@ class GameSession:
         snap = self._rumor.update()
         if (step := self._next_step()) != self._step:
             self._step, self._step_since = step, now
+        if self._at_the_wrong_scene():
+            # They were told to follow the trail: it stays until this step is done.
+            self._step_since = min(self._step_since, now - TRAIL_AFTER_SEC - TRAIL_FADE_SEC)
         if snap.outcome in (
             GameOutcome.AWAKENING,
             GameOutcome.IN_PROGRESS,
@@ -688,6 +691,9 @@ class GameSession:
             return current.value, "witness" if current in self._solved else "angle"
         return current.value, "clue" if current in self._announced_sectors else "listen"
 
+    def _at_the_wrong_scene(self) -> bool:
+        return self.nearest_target() is None and bool(self._too_early())
+
     def guide_trail(self) -> tuple[float, float, float] | None:
         """(x, z, strength) the floor trail leads to, when the player needs it."""
         snap = self._rumor.snapshot()
@@ -703,7 +709,7 @@ class GameSession:
             return None
         waited = self._clock.now() - self._step_since if step == self._step else 0.0
         strength = max(0.0, min(1.0, (waited - TRAIL_AFTER_SEC) / TRAIL_FADE_SEC))
-        if self.nearest_target() is None and self._too_early():
+        if self._at_the_wrong_scene():
             strength = 1.0  # the message just told them to follow it
         world = self._world.snapshot()
         layout = next(lay for lay in world.layouts if lay.sector_id == step[0])
