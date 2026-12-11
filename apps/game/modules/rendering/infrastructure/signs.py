@@ -7,11 +7,14 @@ from dataclasses import dataclass
 
 import pygame
 
+from .scenery import GARLAND_ROWS
 from .text import fit_text
 
 BOARD_WIDTH = 3.0
 BOARD_HEIGHT = 0.7
 BOARD_BOTTOM = 3.0
+# A garland pole this close in depth would pierce the board.
+POLE_CLEARANCE = 0.4
 # The post stands this far from the middle of the board, on the house side.
 POST_OFFSET = 1.65
 
@@ -33,10 +36,18 @@ def place_signs(
 ) -> list[Sign]:
     """One sign over each witness, a little behind them as seen from the entrance."""
     return [
-        Sign(names[sector_id], x - (0.4 if x > 0 else -0.4), z - 0.5)
+        Sign(names[sector_id], x - (0.4 if x > 0 else -0.4), _clear_of_poles(z - 0.5))
         for sector_id, (x, z) in witnesses
         if sector_id in names
     ]
+
+
+def _clear_of_poles(z: float) -> float:
+    """Step further back when a row of poles runs through that depth."""
+    for row in GARLAND_ROWS:
+        if abs(z - row) < POLE_CLEARANCE:
+            return row - 2 * POLE_CLEARANCE
+    return z
 
 
 def paint_sign(text: str, font: pygame.font.Font) -> pygame.Surface:

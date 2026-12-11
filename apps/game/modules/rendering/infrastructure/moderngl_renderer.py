@@ -39,6 +39,7 @@ from .hud_panels import (
     ending_copy,
 )
 from .illusion import Illusion, Shard, build_illusion, scatter, transition, viewing_basis
+from .marker import HEIGHT, LISTEN_RGB, READY_RGB, diamond_vertices, marker_scale
 from .objective import next_objective
 from .rain import BOX, RAIN_FRAG, RAIN_VERT, STREAK, rain_vertices
 from .scenery import GARLAND_ROWS, build_town, rope_points
@@ -79,6 +80,12 @@ SECTOR_LABELS_ES: dict[str, str] = {
     "prejudice": "PUESTO DE SEDAS",
     "gossip": "CALLEJÓN DE VASIJAS",
     "condemnation": "PLAZA DE LA PAGODA",
+}
+
+WITNESS_NAMES_ES: dict[str, str] = {
+    "prejudice": "la vendedora de sedas",
+    "gossip": "el muchacho del callejón",
+    "condemnation": "la magistrada de la plaza",
 }
 
 PARTICLE_VERT = """
@@ -325,6 +332,7 @@ class ModernGLStoryRenderer:
         )
         self._sign_textures: dict[str, moderngl.Texture] = {}
         self._sign_quad: _Mesh | None = None
+        self._diamond: _Mesh | None = None
         self._hud_prog = self.ctx.program(vertex_shader=POST_VERT, fragment_shader=HUD_FRAG)
 
         self._sky_prog = self.ctx.program(vertex_shader=SKY_VERT, fragment_shader=SKY_FRAG)
@@ -760,6 +768,23 @@ class ModernGLStoryRenderer:
             np.asarray([(*corner, *normal, 0.0, 0.0) for corner in shard.corners], dtype=np.float32)
         )
 
+    def _draw_marker(self, player_pos: tuple[float, float, float], ticks_s: float) -> None:
+        """A spinning diamond over the witness who is waiting for the player."""
+        if self._hud.marker is None or self._shadow_pass:
+            return
+        x, z, ready = self._hud.marker
+        if self._diamond is None:
+            self._diamond = self._upload_raw_verts(diamond_vertices())
+        bob = 0.07 * math.sin(ticks_s * 3.0)
+        m = glm.translate(glm.mat4(1.0), glm.vec3(x, HEIGHT + bob, z))
+        m = glm.rotate(m, ticks_s * 1.8, glm.vec3(0, 1, 0))
+        m = glm.scale(m, glm.vec3(marker_scale(math.hypot(x - player_pos[0], z - player_pos[2]))))
+        self._scene_prog["u_has_tex"].value = 0
+        self._scene_prog["u_rim_power"].value = 0.0
+        self._scene_prog["u_base_color"].value = (*(READY_RGB if ready else LISTEN_RGB), 1.0)
+        self._scene_prog["u_emissive"].value = 0.85 + 0.25 * math.sin(ticks_s * 3.0)
+        self._emit(self._diamond, m)
+
     def _draw_trail(self, player_pos: tuple[float, float, float], ticks_s: float) -> None:
         """Soft gold chevrons on the cobbles, only while the player needs them."""
         if self._hud.trail is None or self._shadow_pass or self._reflection_pass:
@@ -1149,6 +1174,7 @@ class ModernGLStoryRenderer:
             if outcome == "in_progress":
                 self._draw_illusions(sector_states, player_pos, ticks_s)
                 self._draw_trail(player_pos, ticks_s)
+                self._draw_marker(player_pos, ticks_s)
             active_sector_id = objective[0] if objective else None
             if outcome == "awakening":
                 pt = self._project_to_screen(proj, view, (friend_pos[0], 2.35, friend_pos[2]))
@@ -1957,7 +1983,9 @@ class ModernGLStoryRenderer:
                         )
                     target_label, target_pos = "Paso 3 de 4: encuentra el ángulo", spot
                 else:
-                    target_label, target_pos = f"Paso 4 de 4: desmiente al testigo de {es_name}", witness
+                    who = WITNESS_NAMES_ES.get(sid, "el testigo")
+                    target_label = f"Paso 4 de 4: vuelve con {who}, ya tienes la prueba"
+                    target_pos = witness
         if target_label is None or target_pos is None:
             return
         dx, dz = target_pos[0] - player_pos[0], target_pos[2] - player_pos[2]

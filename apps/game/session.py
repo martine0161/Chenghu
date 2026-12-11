@@ -13,6 +13,7 @@ from modules.audio.public import AudioPort, NullAudioAdapter
 from modules.rumor.public import (
     ENDING_NARRATIONS,
     INTERROGATIONS,
+    RETURNING,
     SEEING,
     SILENCE_REACTION,
     STEP_HINTS,
@@ -151,6 +152,10 @@ class GameSession:
         # The current story step, and since when the player has been on it.
         self._step: tuple[str, str] | None = None
         self._step_since = 0.0
+        # Whether they went to a scene out of turn during this step.
+        self._lost = False
+        # A "go back to the witness" thought waiting for the voice to be free.
+        self._return_due: SectorId | None = None
         # Angle hunt: since when each proof is waiting, and which are understood.
         self._hunt_since: dict[SectorId, float] = {}
         self._solved: set[SectorId] = set()
@@ -285,10 +290,11 @@ class GameSession:
 
         snap = self._rumor.update()
         if (step := self._next_step()) != self._step:
-            self._step, self._step_since = step, now
+            self._step, self._step_since, self._lost = step, now, False
         if self._at_the_wrong_scene():
             # They were told to follow the trail: it stays until this step is done.
-            self._step_since = min(self._step_since, now - TRAIL_AFTER_SEC - TRAIL_FADE_SEC)
+            self._lost = True
+        self._say_where_to_return(step)
         if snap.outcome in (
             GameOutcome.AWAKENING,
             GameOutcome.IN_PROGRESS,
@@ -430,7 +436,34 @@ class GameSession:
         if now - since >= REVEAL_SEC:
             self._reveal = None
             self._solved.add(sector_id)
+            self._return_due = sector_id
             self.status_banner = f"{TRUTH[sector_id]} Ahora habla con el testigo."
+
+    def _say_where_to_return(self, step: tuple[str, str] | None) -> None:
+        """Once the truth has been said, the inner voice names who to go back to."""
+        sector_id = self._return_due
+        if sector_id is None or self._reveal is not None:
+            return
+        if step != (sector_id.value, "witness") or self.active_dialogue is not None:
+            self._return_due = None  # they are already there
+        elif not self._audio.is_voice_playing():
+            self._return_due = None
+            self._audio.play_cue(f"thought_return_{sector_id.value}")
+            self.status_banner = RETURNING[sector_id]
+
+    def witness_marker(self) -> tuple[float, float, bool] | None:
+        """(x, z, has the proof) of the witness the player has to talk to now."""
+        step = self._next_step()
+        if (
+            not self.started
+            or self._rumor.snapshot().outcome != GameOutcome.IN_PROGRESS
+            or self.active_dialogue is not None
+            or step is None
+            or step[1] not in ("listen", "witness")
+        ):
+            return None
+        layout = next(lay for lay in self._world.snapshot().layouts if lay.sector_id == step[0])
+        return layout.witness_pos.x, layout.witness_pos.z, step[1] == "witness"
 
     def reveal(self) -> tuple[str, float] | None:
         """The sector being revealed and how far its tiger has turned into the truth."""
@@ -704,16 +737,20 @@ class GameSession:
             or self.active_dialogue is not None
             or self._reveal is not None
             or step is None
-            or step[1] == "angle"  # that one is a puzzle, with its own hint
         ):
             return None
+        lost = self._at_the_wrong_scene() or (self._lost and step == self._step)
+        if step[1] == "angle" and not lost:
+            return None  # that one is a puzzle, with its own hint
         waited = self._clock.now() - self._step_since if step == self._step else 0.0
-        strength = max(0.0, min(1.0, (waited - TRAIL_AFTER_SEC) / TRAIL_FADE_SEC))
-        if self._at_the_wrong_scene():
+        # Going back to the witness is easy to miss, so that trail does not wait.
+        delay = 0.0 if step[1] == "witness" else TRAIL_AFTER_SEC
+        strength = max(0.0, min(1.0, (waited - delay) / TRAIL_FADE_SEC))
+        if lost:
             strength = 1.0  # the message just told them to follow it
         world = self._world.snapshot()
         layout = next(lay for lay in world.layouts if lay.sector_id == step[0])
-        goal = layout.clue_pos if step[1] == "clue" else layout.witness_pos
+        goal = layout.clue_pos if step[1] in ("clue", "angle") else layout.witness_pos
         if strength <= 0.0 or world.player.pos.distance_xz(goal) <= TRAIL_ARRIVED:
             return None
         return goal.x, goal.z, strength

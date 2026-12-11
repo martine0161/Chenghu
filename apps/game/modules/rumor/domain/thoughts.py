@@ -26,6 +26,14 @@ NEED_PROOF = "Antes de discutirlo, necesito una prueba."
 NEED_ANGLE = "Primero quiero entender qué vio. Me falta encontrar el ángulo."
 
 
+# What the player tells themselves once the proof makes sense: where to go back.
+RETURNING: dict[SectorId, str] = {
+    SectorId.PREJUDICE: "Ya tengo la prueba. Vuelvo con la vendedora de sedas.",
+    SectorId.GOSSIP: "Esto lo explica todo. Regreso con el muchacho del callejón.",
+    SectorId.CONDEMNATION: "Ahora sí. Vuelvo con la magistrada de la plaza.",
+}
+
+
 def decoy_thought(text: str) -> str:
     return f"{text} Esto no explica el rumor."
 
@@ -43,4 +51,5 @@ def spoken_lines() -> dict[str, str]:
         lines[f"thought_angle_{sector_id.value}"] = WONDERING[sector_id]
         lines[f"thought_see_{sector_id.value}"] = SEEING[sector_id]
         lines[f"thought_truth_{sector_id.value}"] = TRUTH[sector_id]
+        lines[f"thought_return_{sector_id.value}"] = RETURNING[sector_id]
     return lines

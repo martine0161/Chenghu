@@ -74,4 +74,6 @@ class HudView:
     clue_card: str | None = None
     # (x, z, strength) the floor trail leads to
     trail: tuple[float, float, float] | None = None
+    # (x, z, whether the player already has the proof) of the witness to talk to
+    marker: tuple[float, float, bool] | None = None
     clue_card_text: str = ""
