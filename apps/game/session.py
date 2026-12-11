@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import random
 from collections import Counter
@@ -53,6 +54,19 @@ ENDINGS = (
 )
 
 
+def deal_places(rng: random.Random) -> list[int]:
+    """Where the right answer goes in each of the six questions of a match.
+
+    Pure chance often repeats the same key, which feels rigged: every place is
+    used twice and never two questions in a row.
+    """
+    places = [0, 0, 1, 1, 2, 2]
+    while True:
+        rng.shuffle(places)
+        if all(a != b for a, b in itertools.pairwise(places)):
+            return places
+
+
 @dataclass
 class ActiveDialogue:
     """One question on screen. Wrong answers disappear once chosen."""
@@ -91,6 +105,8 @@ class GameSession:
         self.started = started
         # Without an RNG the answers keep the script order (deterministic tests).
         self._rng = rng
+        self._places = deal_places(rng) if rng is not None else []
+        self._place_of: dict[tuple[SectorId, int], int] = {}
         self.active_dialogue: ActiveDialogue | None = None
         self._answers_open_at = clock.now()
         self._announced_sectors: set[SectorId] = set()
@@ -125,7 +141,7 @@ class GameSession:
         self._world.stand_up()
         self._audio.play_cue("guide_start")
         self.status_banner = (
-            "Ve al Puesto de Sedas. Pulsa [F] y la prueba verdadera brillará."
+            "Escucha a la vendedora de sedas. Después busca su prueba: con [F] brilla."
         )
 
     @property
@@ -330,6 +346,11 @@ class GameSession:
         answers = list(question.answers)
         if self._rng is not None:
             self._rng.shuffle(answers)
+            key = (sector_id, step)
+            self._place_of.setdefault(key, self._places[len(self._place_of)])
+            right = next(a for a in answers if a.correct)
+            answers.remove(right)
+            answers.insert(self._place_of[key], right)
         self.active_dialogue = ActiveDialogue(
             sector_id=sector_id,
             speaker=interrogation.speaker,
@@ -444,6 +465,10 @@ class GameSession:
             for cause, times in Counter(self.mistakes).items()
         ]
         return [first, *reasons]
+
+    def heard_witnesses(self) -> tuple[str, ...]:
+        """Sectors whose witness has already told their story."""
+        return tuple(sorted(sector.value for sector in self._announced_sectors))
 
     def nearest_target(self) -> InteractableTarget | None:
         snap = self._rumor.snapshot()

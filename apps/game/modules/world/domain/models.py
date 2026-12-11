@@ -77,30 +77,30 @@ class SectorLayout:
 def default_sector_layouts() -> list[SectorLayout]:
     """Prejudice -> Gossip -> Condemnation down the street, in a zigzag.
 
-    Each witness stands at one side, across from their proof, so the player has to
-    look around instead of walking a straight line.
+    Walking from the entrance the player meets each witness first, and then finds
+    their proof further on, across the street.
     """
     return [
         SectorLayout(
             sector_id="prejudice",
-            lantern_pos=Vec3(-4.5, 0.0, 8.0),
-            clue_pos=Vec3(-4.0, 0.0, 6.0),
-            decoy_pos=Vec3(3.6, 0.0, 9.2),
-            witness_pos=Vec3(4.6, 0.0, 3.0),
+            lantern_pos=Vec3(-4.5, 0.0, 5.0),
+            clue_pos=Vec3(-4.0, 0.0, 3.0),
+            decoy_pos=Vec3(3.2, 0.0, 3.0),
+            witness_pos=Vec3(4.6, 0.0, 8.0),
         ),
         SectorLayout(
             sector_id="gossip",
-            lantern_pos=Vec3(4.5, 0.0, -5.0),
-            clue_pos=Vec3(4.0, 0.0, -7.0),
-            decoy_pos=Vec3(-2.5, 0.0, -3.0),
-            witness_pos=Vec3(-4.8, 0.0, -8.0),
+            lantern_pos=Vec3(4.5, 0.0, -8.0),
+            clue_pos=Vec3(4.0, 0.0, -10.0),
+            decoy_pos=Vec3(-2.5, 0.0, -9.0),
+            witness_pos=Vec3(-4.8, 0.0, -4.0),
         ),
         SectorLayout(
             sector_id="condemnation",
-            lantern_pos=Vec3(-4.5, 0.0, -18.0),
-            clue_pos=Vec3(-4.0, 0.0, -19.5),
-            decoy_pos=Vec3(2.5, 0.0, -16.0),
-            witness_pos=Vec3(4.1, 0.0, -20.8),
+            lantern_pos=Vec3(-4.5, 0.0, -20.0),
+            clue_pos=Vec3(-4.0, 0.0, -22.0),
+            decoy_pos=Vec3(2.5, 0.0, -21.5),
+            witness_pos=Vec3(4.1, 0.0, -17.0),
         ),
     ]
 
@@ -392,10 +392,12 @@ class WorldState:
         best: InteractableTarget | None = None
         for layout in self.layouts:
             state = sector_states.get(layout.sector_id, "pending")
-            if state == "pending":
+            # A proof can be looked at again until its witness is settled.
+            if state in ("pending", "clue_found"):
                 d_clue = self.player.pos.distance_xz(layout.clue_pos)
                 if d_clue <= self.interact_radius and (best is None or d_clue < best.distance):
                     best = InteractableTarget(TargetKind.CLUE, layout.sector_id, d_clue)
+            if state == "pending":
                 d_decoy = self.player.pos.distance_xz(layout.decoy_pos)
                 if d_decoy <= self.interact_radius and (best is None or d_decoy < best.distance):
                     best = InteractableTarget(TargetKind.DECOY, layout.sector_id, d_decoy)

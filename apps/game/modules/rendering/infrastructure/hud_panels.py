@@ -39,8 +39,8 @@ RULES: tuple[tuple[str, tuple[str, ...], tuple[int, int, int]], ...] = (
         "TU MISIÓN",
         (
             "Desmiente a 3 testigos antes de 5 minutos. Con cada uno:",
-            "1. Busca la prueba (con F brilla) y examínala con E.",
-            "2. Habla con el testigo y responde sus 2 preguntas (teclas 1, 2, 3).",
+            "1. Escúchalo y busca su prueba (con F brilla). Examínala con E.",
+            "2. Vuelve a hablarle y responde sus 2 preguntas (teclas 1, 2, 3).",
         ),
         GOLD,
     ),

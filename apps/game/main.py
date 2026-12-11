@@ -50,6 +50,7 @@ def _hud_view(session: GameSession) -> HudView:
         ending_lines=tuple(session.ending_summary()),
         ending_story=session.ending_narration(),
         escaped=session.escaped,
+        heard=session.heard_witnesses(),
         stamina=world.player.stamina,
         exhausted=world.player.exhausted,
         pouncing=world.tiger.pounce_warning_sec > 0,

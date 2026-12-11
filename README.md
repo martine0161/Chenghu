@@ -16,8 +16,9 @@ A rumor says there is a tiger in the night market. Nobody has seen it. If one
 person says it, you do not believe it; if three do, you do — and here it also
 becomes real.
 
-1. Find the proof at each of the 3 scenes (`F` makes it glow) and examine it (`E`).
-2. Question the witness: first doubt the story, then show what it really was.
+1. At each of the 3 scenes, hear the witness, then find their proof further on
+   (`F` makes it glow) and examine it (`E`).
+2. Go back and question the witness: first doubt the story, then show what it really was.
 3. **You win** by debunking all three. **You lose** if the 5 minutes run out or
    the tiger catches you. Your first mistake is only a warning and each witness can convince only one more person; with three, it is real: sprint to the gate and
    dodge its pounces. Escaping only counts if you debunked at least one witness.
