@@ -63,12 +63,13 @@ def test_a_proof_can_be_looked_at_again() -> None:
     assert session.clue_card() == "prejudice"
 
 
-def test_the_arrow_leads_to_the_witness_then_the_proof_then_back() -> None:
+def test_the_arrow_leads_through_the_four_steps() -> None:
     order = ["prejudice", "gossip", "condemnation"]
     pending = dict.fromkeys(order, "pending")
 
     assert next_objective(order, pending) == ("prejudice", "listen")
-    assert next_objective(order, pending, heard=("prejudice",)) == ("prejudice", "clue")
+    assert next_objective(order, pending, heard=("prejudice",)) == ("prejudice", "look")
+    assert next_objective(order, pending, ("prejudice",), ("prejudice",)) == ("prejudice", "clue")
     found = {**pending, "prejudice": "clue_found"}
     assert next_objective(order, found, heard=("prejudice",)) == ("prejudice", "witness")
 
