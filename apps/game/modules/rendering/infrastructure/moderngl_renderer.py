@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import moderngl
@@ -20,13 +20,13 @@ from .city_gate import (
     DOOR_WIDTH,
     GATE_Z,
     door_swing,
-    escape_glide,
 )
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
 from .clue_art import draw_clue_card
 from .clue_props import PROP_SCALE, PROP_TURN, build_clue_props
 from .costumes import COSTUMES, SHAPES, lathe_vertices
 from .effects import GraphicsSettings, ending_fade
+from .ending_scene import ENDED, ending_shot
 from .glb_loader import load_glb_parts
 from .hud_panels import (
     PROVERB,
@@ -889,13 +889,19 @@ class ModernGLStoryRenderer:
             sun_col = (0.55, 0.64, 0.90)
             zenith, moon_col, stars = (0.012, 0.018, 0.065), (0.95, 0.95, 0.88), 1.0
 
-        if self._hud.escaped and outcome in ("victory_bitter", "defeat_caught"):
-            # Film the way out: through the open gate, looking at the road.
-            since = self._ending_since
-            elapsed = 0.0 if since is None else ticks_s - since
-            player_pos = escape_glide(player_pos, elapsed)
-            yaw_deg, pitch_deg, roll_deg = 0.0, 0.0, 0.0
+        since = self._ending_since
+        shot = ending_shot(outcome, self._hud.escaped, 0.0 if since is None else ticks_s - since)
         swing = door_swing(outcome, self._hud.gate_opens_in)
+        if shot is not None:
+            # The match is over: from here on the camera tells how it ended.
+            player_pos = shot.camera
+            yaw_deg, pitch_deg, roll_deg = shot.yaw_deg, shot.pitch_deg, shot.roll_deg
+            fear_vision = False
+            if shot.tiger is not None:
+                tiger_stage, tiger_pos = 3, shot.tiger
+                self._hud = replace(self._hud, pouncing=shot.roaring)
+            else:
+                tiger_stage, swing = 0, 1.0
 
         # Camera matrices (matches WorldState yaw/pitch/roll)
         proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 220.0)
@@ -943,6 +949,11 @@ class ModernGLStoryRenderer:
             for person in townsfolk
             if not tiger_is_real or math.hypot(person.x - tiger_pos[0], person.z - tiger_pos[2]) > 6.0
         ]
+        if shot is not None:
+            # Nor in front of the last scene.
+            bystanders = [
+                p for p in bystanders if math.hypot(p.x - player_pos[0], p.z - player_pos[2]) > 12.0
+            ]
 
         def draw_world() -> None:
             screen_markers.clear()
@@ -1016,7 +1027,22 @@ class ModernGLStoryRenderer:
             self._draw_exit_gate(gate_pos, swing)
 
             # Friend character (real textured .glb!)
-            if not tiger_is_real:
+            if shot is not None and shot.walker is not None:
+                wx, wz = shot.walker
+                self._draw_character(
+                    wx,
+                    wz,
+                    face_pos=(wx, 0.0, wz + 1.0),
+                    mesh=self._mesh_villager,
+                    height=1.85,
+                    aura=AURA_RGB["friend"],
+                    fear_vision=False,
+                    ticks_s=ticks_s,
+                    walk=shot.stride,
+                    phase=ticks_s * 3.6,
+                )
+
+            if not tiger_is_real and shot is None:
                 self._draw_character(
                     friend_pos[0],
                     friend_pos[2],
@@ -1107,7 +1133,8 @@ class ModernGLStoryRenderer:
                         screen_markers.append((pt[0], pt[1], w_lbl, w_col))
 
             # Real 3D Bengal Tiger (3 stages of materialization!)
-            self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
+            if shot is None or shot.tiger is not None:
+                self._draw_tiger(tiger_stage, tiger_pos, player_pos, ticks_s)
 
         self._render_shadow_map(player_pos, draw_world)
         self._set_blobs(
@@ -1607,7 +1634,7 @@ class ModernGLStoryRenderer:
         if not started:
             self._draw_title_screen(cx, cy)
         else:
-            if active_dialogue_sector is None and not self._paused:
+            if active_dialogue_sector is None and not self._paused and outcome not in ENDED:
                 for mx, my, mlbl, mcol in screen_markers:
                     ms = self._font_xs.render(mlbl, True, mcol)
                     pad_w, pad_h = ms.get_width() + 16, ms.get_height() + 8
@@ -1619,10 +1646,13 @@ class ModernGLStoryRenderer:
                     top = max(92, int(my - pad_h * 0.5))
                     self._hud_surface.blit(pill, (int(mx - pad_w * 0.5), top))
 
-            self._draw_top_bar(
-                belief_voices, remaining_sec, debunked_count, total_sectors, fear_vision
-            )
-            self._draw_compass(outcome, player_pos, yaw_deg, sector_states, layouts, friend_pos, gate_pos)
+            # Once it is over there is nothing left to steer: just the scene and the verdict.
+            ended = outcome in ENDED
+            if not ended:
+                self._draw_top_bar(
+                    belief_voices, remaining_sec, debunked_count, total_sectors, fear_vision
+                )
+                self._draw_compass(outcome, player_pos, yaw_deg, sector_states, layouts, friend_pos, gate_pos)
             if self.debug_mode:
                 dbg = (
                     f"DEBUG [F3] | P:({player_pos[0]:.1f},{player_pos[1]:.2f},{player_pos[2]:.1f})"
@@ -1632,7 +1662,8 @@ class ModernGLStoryRenderer:
 
             # Reactive crosshair
             ring_col = (90, 245, 220, 230) if has_nearby_target else (255, 255, 255, 175)
-            pygame.draw.circle(self._hud_surface, ring_col, (cx, cy), 6 if has_nearby_target else 3, 2)
+            if not ended:
+                pygame.draw.circle(self._hud_surface, ring_col, (cx, cy), 6 if has_nearby_target else 3, 2)
 
             panel = self._hud
             if self._paused:
@@ -1667,7 +1698,7 @@ class ModernGLStoryRenderer:
                     left=self._total - self._debunked,
                 )
 
-            if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
+            if ended:
                 now = pygame.time.get_ticks() * 0.001
                 if self._ending_since is None:
                     self._ending_since = now
@@ -1900,9 +1931,6 @@ class ModernGLStoryRenderer:
     def _draw_ending_screen(self, cx: int, cy: int, outcome: str, opacity: float) -> None:
         if opacity <= 0.0:
             return
-        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
-        overlay.fill((8, 9, 16, int(225 * opacity)))
-        self._hud_surface.blit(overlay, (0, 0))
         title, lesson, color = ending_copy(outcome, self._voices)
         room = self.width - 80
         ts = fit_text(self._font_lg, title, color, room)
@@ -1929,6 +1957,16 @@ class ModernGLStoryRenderer:
         for part in wrap_text(self._font_xs, self._hud.ending_story, min(room, 980)):
             rows.append((self._font_xs.render(part, True, (228, 214, 180)), story_y))
             story_y += 22
+        # The scene keeps playing behind: only the text gets a dark backing.
+        overlay = pygame.Surface((self.width, self.height), pygame.SRCALPHA)
+        overlay.fill((8, 9, 16, int(35 * opacity)))
+        self._hud_surface.blit(overlay, (0, 0))
+        widest = max(surface.get_width() for surface, _ in rows)
+        top = min(row_y for _, row_y in rows) - 24
+        bottom = max(row_y + surface.get_height() for surface, row_y in rows) + 20
+        backing = pygame.Surface((min(widest + 64, self.width - 16), bottom - top), pygame.SRCALPHA)
+        pygame.draw.rect(backing, (8, 9, 16, int(140 * opacity)), backing.get_rect(), border_radius=18)
+        self._hud_surface.blit(backing, ((self.width - backing.get_width()) // 2, top))
         for surface, row_y in rows:
             surface.set_alpha(int(255 * opacity))
             self._hud_surface.blit(surface, ((self.width - surface.get_width()) // 2, row_y))

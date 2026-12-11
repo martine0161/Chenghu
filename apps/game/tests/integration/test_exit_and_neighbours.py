@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from modules.audio.public import NullAudioAdapter
-from modules.rendering.public import door_swing, escape_glide
+from modules.rendering.public import door_swing
 from modules.world.public import Vec3, neighbour_voice_lines
 from session import GameSession
 from shared.clock import FakeClock
@@ -69,16 +69,6 @@ def test_every_neighbour_line_is_recorded_in_both_voices() -> None:
 )
 def test_the_gate_doors_open_during_the_chase(outcome: str, opens_in: float, swing: float) -> None:
     assert door_swing(outcome, opens_in) == pytest.approx(swing)
-
-
-def test_the_camera_walks_out_through_the_gate_after_escaping() -> None:
-    start = (1.8, 1.7, 22.3)
-
-    assert escape_glide(start, 0.0) == pytest.approx(start)
-    x, y, z = escape_glide(start, 10.0)
-    assert x == pytest.approx(0.0)
-    assert y == pytest.approx(1.7)
-    assert z > 28.0  # well past the wall
 
 
 def test_the_session_remembers_that_the_player_got_out() -> None:
