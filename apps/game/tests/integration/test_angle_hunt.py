@@ -8,7 +8,7 @@ from modules.rumor.public import GameOutcome, spoken_lines
 from modules.world.public import Vec3
 from session import HINT_AFTER_SEC, GameSession
 from shared.clock import FakeClock
-from shared.testing import solve_angle
+from shared.testing import open_sector, solve_angle
 
 AUDIO_DIR = Path(__file__).resolve().parents[2] / "assets" / "audio"
 SECTORS = ("prejudice", "gossip", "condemnation")
@@ -28,6 +28,7 @@ def _go(session: GameSession, spot: Vec3, dx: float = 0.0) -> None:
 
 
 def _examine(session: GameSession, sector: str) -> None:
+    open_sector(session, sector)
     _go(session, _layout(session, sector).clue_pos)
     session.dismiss_clue_card()
     session.interact()

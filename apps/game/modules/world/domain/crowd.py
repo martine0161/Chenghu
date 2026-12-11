@@ -13,6 +13,8 @@ FLEE_SPEED = 3.6
 SPEECH_SECONDS = 4.5
 STREET_HALF_X = 8.8
 STREET_MIN_Z, STREET_MAX_Z = -25.0, 23.0
+# Two people never stand closer than this.
+PERSONAL_SPACE = 0.9
 
 # What people say, indexed by how many voices the rumor already has.
 LINES: dict[int, tuple[str, ...]] = {
@@ -75,6 +77,17 @@ class Townsperson:
         z = max(STREET_MIN_Z, min(STREET_MAX_Z, other.z + nz * distance))
         self.pos = Vec3(x, 0.0, z)
 
+    def slide_around(self, x: float, z: float, radius: float) -> None:
+        """Step to the edge of an obstacle, a little to one side so nobody gets stuck."""
+        ox, oz = self.pos.x - x, self.pos.z - z
+        side = 1.0 if self.ident % 2 else -1.0
+        angle = math.atan2(oz, ox) + side * 0.12
+        self.pos = Vec3(
+            max(-STREET_HALF_X, min(STREET_HALF_X, x + math.cos(angle) * radius)),
+            0.0,
+            max(STREET_MIN_Z, min(STREET_MAX_Z, z + math.sin(angle) * radius)),
+        )
+
     def advance(self, dx: float, dz: float, speed: float, dt: float) -> None:
         length = math.hypot(dx, dz)
         if length < 1e-6:
@@ -110,10 +123,10 @@ def default_townsfolk() -> list[Townsperson]:
         _walker(4, 0, 0.9, (-2.0, -23.0), (2.0, -23.0), (2.0, -16.0), (-2.0, -16.0)),
         _chatter(5, 0, (-3.9, 14.2), (-2.9, 13.5)),
         _chatter(6, 1, (-2.9, 13.5), (-3.9, 14.2)),
-        _chatter(7, 1, (3.6, 1.8), (3.0, 2.8)),
-        _chatter(8, 0, (3.0, 2.8), (3.6, 1.8)),
-        _chatter(9, 0, (-3.4, -11.2), (-2.4, -10.6)),
-        _chatter(10, 1, (-2.4, -10.6), (-3.4, -11.2)),
+        _chatter(7, 1, (4.4, 0.2), (3.6, 1.0)),
+        _chatter(8, 0, (3.6, 1.0), (4.4, 0.2)),
+        _chatter(9, 0, (-4.0, -12.6), (-3.0, -12.2)),
+        _chatter(10, 1, (-3.0, -12.2), (-4.0, -12.6)),
     ]
 
 
@@ -124,6 +137,7 @@ def step_townsfolk(
     player_pos: Vec3,
     voices: int,
     tiger_pos: Vec3 | None,
+    obstacles: list[tuple[float, float, float]] = (),
 ) -> None:
     if dt <= 0:
         return
@@ -156,6 +170,23 @@ def step_townsfolk(
             else:
                 nervous = 1.7 if voices >= 2 else 1.0
                 person.advance(dx, dz, person.speed * nervous, dt)
+    _keep_apart(people, obstacles)
+
+
+def _keep_apart(people: list[Townsperson], obstacles: list[tuple[float, float, float]]) -> None:
+    """Push people off each other and off the objects, sliding around them."""
+    for _ in range(3):
+        for index, person in enumerate(people):
+            for other in people[index + 1 :]:
+                gap = person.pos.distance_xz(other.pos)
+                if gap < PERSONAL_SPACE:
+                    middle = Vec3((person.pos.x + other.pos.x) / 2, 0.0, (person.pos.z + other.pos.z) / 2)
+                    person.yield_to(middle, PERSONAL_SPACE / 2)
+                    other.yield_to(middle, PERSONAL_SPACE / 2)
+        for person in people:
+            for x, z, radius in obstacles:
+                if math.hypot(person.pos.x - x, person.pos.z - z) < radius:
+                    person.slide_around(x, z, radius)
 
 
 def nearest_townsperson(people: list[Townsperson], pos: Vec3) -> Townsperson | None:

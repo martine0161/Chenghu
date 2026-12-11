@@ -66,8 +66,10 @@ class WorldService:
     def step_climax(self, dt: float) -> tuple[bool, bool]:
         return self._state.step_climax(dt)
 
-    def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
-        return self._state.nearest_interactable(sector_states)
+    def nearest_interactable(
+        self, sector_states: dict[str, str], only: str | None = None
+    ) -> InteractableTarget | None:
+        return self._state.nearest_interactable(sector_states, only)
 
     def step_crowd(self, dt: float, voices: int) -> None:
         self._state.step_crowd(dt, voices)

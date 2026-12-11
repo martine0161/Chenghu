@@ -42,6 +42,17 @@ STAMINA_RECOVERED = 0.35
 GATE_HALF_WIDTH = 3.5
 
 
+# Barrels, the cart, the guardian lions and the garland poles: (x, z, radius).
+BARRELS = ((5.1, 8.2), (-4.9, -4.5), (4.8, -10.0), (-5.2, -16.8), (5.0, -17.5))
+STREET_FURNITURE: tuple[tuple[float, float, float], ...] = (
+    *((x, z, 0.8) for x, z in BARRELS),
+    (-5.0, 7.6, 1.5),
+    (-3.5, 16.0, 1.0),
+    (3.5, 16.0, 1.0),
+    *((x, z, 0.45) for x in (-5.4, 5.4) for z in (11.0, 3.0, -4.5, -11.0, -18.0, -22.5)),
+)
+
+
 class TargetKind(StrEnum):
     FRIEND = "friend"
     CLUE = "clue"
@@ -314,7 +325,22 @@ class WorldState:
             player_pos=self.player.pos,
             voices=voices,
             tiger_pos=self.tiger.pos if self.tiger.active else None,
+            obstacles=self.obstacles(),
         )
+
+    def obstacles(self) -> list[tuple[float, float, float]]:
+        """(x, z, radius) of everything the townsfolk must walk around."""
+        spots = [*STREET_FURNITURE, (self.friend_pos.x, self.friend_pos.z, 0.9)]
+        for layout in self.layouts:
+            spots += [
+                (layout.clue_pos.x, layout.clue_pos.z, 1.1),
+                (layout.decoy_pos.x, layout.decoy_pos.z, 1.1),
+                (layout.witness_pos.x, layout.witness_pos.z, 1.0),
+                (layout.lantern_pos.x, layout.lantern_pos.z, 0.5),
+                # Nobody may block the view of a puzzle.
+                (layout.view_pos.x, layout.view_pos.z, 1.2),
+            ]
+        return spots
 
     def nearby_townsperson(self) -> Townsperson | None:
         return nearest_townsperson(self.townsfolk, self.player.pos)
@@ -422,9 +448,13 @@ class WorldState:
         pos = self.player.pos
         return pos.z >= self.max_z - 0.7 and abs(pos.x - self.gate_pos.x) <= GATE_HALF_WIDTH
 
-    def nearest_interactable(self, sector_states: dict[str, str]) -> InteractableTarget | None:
+    def nearest_interactable(
+        self, sector_states: dict[str, str], only: str | None = None
+    ) -> InteractableTarget | None:
         best: InteractableTarget | None = None
         for layout in self.layouts:
+            if only is not None and layout.sector_id != only:
+                continue
             state = sector_states.get(layout.sector_id, "pending")
             # A proof can be looked at again until its witness is settled.
             if state in ("pending", "clue_found"):

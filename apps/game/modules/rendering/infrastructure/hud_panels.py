@@ -18,6 +18,7 @@ RED = (255, 105, 95)
 # Each new believer is the proverb happening in front of the player.
 FLASH_TEXT = {
     "calm": "¡RUMOR CALMADO!",
+    "won": "¡GANASTE! No queda nadie que crea en el tigre",
     "warning": "¡Cuidado! La gente empieza a murmurar",
     "error": "Ahora DOS personas aseguran que hay un tigre",
     "tiger": "TRES personas lo aseguran: ¡EL TIGRE ES REAL!",
@@ -232,13 +233,19 @@ def draw_chase(target: pygame.Surface, fonts: Fonts, hud: HudView) -> None:
         _centered(target, fonts.lg.render("« A    ¡ESQUIVA!    D »", True, WHITE), height // 2 - 23)
 
 
-def draw_flash(target: pygame.Surface, fonts: Fonts, kind: str, strength: float) -> None:
+def draw_flash(
+    target: pygame.Surface, fonts: Fonts, kind: str, strength: float, left: int = 0
+) -> None:
     """A short full-screen reaction. It says who believes, never what comes next."""
-    color = {"calm": (40, 190, 130), "warning": (200, 120, 10), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
+    calm = kind in ("calm", "won")
+    color = {"won": (40, 190, 130), "calm": (40, 190, 130), "warning": (200, 120, 10), "error": (190, 20, 20), "tiger": (210, 10, 10)}[kind]
     veil = pygame.Surface(target.get_size(), pygame.SRCALPHA)
-    veil.fill((*color, int((60 if kind == "calm" else 130) * strength)))
+    veil.fill((*color, int((60 if calm else 130) * strength)))
     target.blit(veil, (0, 0))
-    title = fit_text(fonts.lg, FLASH_TEXT[kind], WHITE, target.get_width() - 80)
+    words = FLASH_TEXT[kind]
+    if kind == "calm" and left:
+        words += f" Falta{'n' if left > 1 else ''} {left}"
+    title = fit_text(fonts.lg, words, WHITE, target.get_width() - 80)
     alpha = int(255 * min(1.0, strength * 2))
     y = target.get_height() // 2 - 110
     band = pygame.Rect(0, y - 14, target.get_width(), title.get_height() + 28)

@@ -199,21 +199,19 @@ def test_answers_work_from_both_number_rows(key: int, option: int | None) -> Non
     assert answer_for_key(key) == option
 
 
-def test_other_witnesses_still_call_out_while_a_clue_is_pending() -> None:
+def test_the_witness_still_calls_out_without_covering_the_clue_text() -> None:
     audio = NullAudioAdapter()
     clock = FakeClock()
     session = GameSession(clock=clock, skip_awakening=True, audio=audio)
     _examine_clue(session)
     found = session.status_banner
 
-    witness = session.snapshots()[1].layouts[1].witness_pos
+    witness = session.snapshots()[1].layouts[0].witness_pos
     session._world.teleport_player(Vec3(witness.x, 1.7, witness.z + 3.0))
-    # The first witness may be in range too, so give every callout a frame.
-    for _ in range(3):
-        clock.advance(0.1)
-        session.step()
+    clock.advance(0.1)
+    session.step()
 
-    assert "witness_gossip" in audio.cues_played
+    assert "witness_prejudice" in audio.cues_played
     assert session.status_banner == found
 
 
