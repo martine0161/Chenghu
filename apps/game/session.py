@@ -220,7 +220,9 @@ class GameSession:
     def _on_match_ended(self, event: MatchEnded) -> None:
         self._audio.set_tension(1)
         self._audio.play_cue(f"ending_{self._ending_story()}")
-        if self._flash is not None and self._flash[0] == "calm":
+        result = self._rumor.snapshot()
+        won = result.outcome in (GameOutcome.VICTORY_FULL, GameOutcome.VICTORY_BITTER)
+        if won and result.debunked_count == result.total_sectors:
             # The last witness: this must not look like one more rumor calmed.
             self._flash = ("won", self._clock.now())
         if self._archive is not None:

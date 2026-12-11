@@ -4,6 +4,7 @@ import math
 
 import pytest
 from modules.audio.public import NullAudioAdapter
+from modules.rendering.infrastructure.hud_panels import FLASH_TEXT
 from modules.rumor.public import GameOutcome
 from modules.world.public import Vec3, WorldService
 from session import GameSession
@@ -105,3 +106,44 @@ def test_walkers_keep_moving_instead_of_getting_stuck() -> None:
 
     for ident, visited in stops.items():
         assert len(visited) > 1, f"walker {ident} never reached its next stop"
+
+
+def test_running_out_of_time_after_calming_a_witness_never_says_you_won() -> None:
+    session, clock = _session()
+    skip_angle_hunt(session)
+    for _ in range(150):
+        clock.advance(1.0)
+        session.step()
+    _debunk(session, clock, 0)
+
+    while not session.is_over:
+        clock.advance(1.0)
+        session.step()
+
+    assert session.snapshots()[0].outcome == GameOutcome.DEFEAT_TIMEOUT
+    flash = session.flash()
+    assert flash is None or flash[0] != "won"
+
+
+def test_a_bitter_win_does_not_claim_that_nobody_believes_any_more() -> None:
+    session, clock = _session()
+    skip_angle_hunt(session)
+    layout = session.snapshots()[1].layouts[0]
+    for spot in (layout.clue_pos, layout.witness_pos):
+        _go(session, spot)
+        session.dismiss_clue_card()
+        session.interact()
+    for _ in range(2):  # one warning, then one more believer
+        clock.advance(1.1)
+        answers = session.active_dialogue.answers
+        session.choose_dialogue_option(next(n for n, a in enumerate(answers, 1) if not a.correct))
+    for _ in range(2):
+        clock.advance(1.1)
+        answers = session.active_dialogue.answers
+        session.choose_dialogue_option(next(n for n, a in enumerate(answers, 1) if a.correct))
+    _debunk(session, clock, 1)
+    _debunk(session, clock, 2)
+
+    assert session.snapshots()[0].outcome == GameOutcome.VICTORY_BITTER
+    assert session.flash()[0] == "won"
+    assert "nadie" not in FLASH_TEXT["won"]
