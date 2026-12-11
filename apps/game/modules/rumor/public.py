@@ -8,6 +8,9 @@ from .domain.interrogation import (
     Answer,
     Interrogation,
     Question,
+    VoiceLine,
+    reply_cue,
+    voice_lines,
 )
 from .domain.models import GameOutcome, SectorId, SectorInfo, SectorState
 
@@ -27,4 +30,7 @@ __all__ = [
     "SectorInfo",
     "SectorState",
     "TigerMaterialized",
+    "VoiceLine",
+    "reply_cue",
+    "voice_lines",
 ]
