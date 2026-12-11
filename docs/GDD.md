@@ -46,6 +46,10 @@ away. Other messages leave the screen after 8 seconds.
 
 3. **Ending**, with an explanation of why it happened.
 
+The scenes are solved in order. Anything belonging to a later scene says whom to
+debunk first. Calming a witness says how many are left, and calming the last one
+announces the win.
+
 The three witnesses stand at alternating sides of the street. The player meets
 each one first and finds their proof further on, across the street.
 
@@ -174,6 +178,7 @@ the rumor grow.
 ## The Living Market
 
 Townsfolk walk and gossip with lines that match the rumor level, stop when
-approached and flee once the tiger is real. A giant claw shadow sways on the
+approached and flee once the tiger is real. They keep their distance from each
+other and walk around objects, characters and the spots where puzzles are solved. A giant claw shadow sways on the
 plaza wall: it is what the magistrate takes for the beast, and it disappears once
 the player explains it.

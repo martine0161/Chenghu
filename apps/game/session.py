@@ -220,6 +220,11 @@ class GameSession:
     def _on_match_ended(self, event: MatchEnded) -> None:
         self._audio.set_tension(1)
         self._audio.play_cue(f"ending_{self._ending_story()}")
+        result = self._rumor.snapshot()
+        won = result.outcome in (GameOutcome.VICTORY_FULL, GameOutcome.VICTORY_BITTER)
+        if won and result.debunked_count == result.total_sectors:
+            # The last witness: this must not look like one more rumor calmed.
+            self._flash = ("won", self._clock.now())
         if self._archive is not None:
             snap = self._rumor.snapshot()
             self._archive.record(
@@ -313,7 +318,7 @@ class GameSession:
         wsnap = self._world.snapshot()
         for layout in wsnap.layouts:
             sid = SectorId(layout.sector_id)
-            if sid in self._announced_sectors:
+            if sid in self._announced_sectors or sid != self.current_sector():
                 continue
             info = snap.sectors[sid]
             if info.state.value not in ("pending", "clue_found"):
@@ -430,6 +435,9 @@ class GameSession:
             return
 
         target = self.nearest_target()
+        if target is None and (early := self._too_early()):
+            self.status_banner = early
+            return
         if target is None or target.sector_id is None:
             neighbour = self._world.nearby_townsperson()
             line = self._world.talk_to_townsperson(snap.belief_voices)
@@ -610,10 +618,35 @@ class GameSession:
         """Sectors whose witness has already told their story."""
         return tuple(sorted(sector.value for sector in self._announced_sectors))
 
+    def current_sector(self) -> SectorId | None:
+        """The scene the story is at: they are solved one after another."""
+        sectors = self._rumor.snapshot().sectors
+        return next(
+            (sid for sid in SectorId if sectors[sid].state.value in ("pending", "clue_found")),
+            None,
+        )
+
     def nearest_target(self) -> InteractableTarget | None:
+        """What the player can use right now: only things of the current scene."""
+        current = self.current_sector()
+        if current is None:
+            return None
+        sectors = self._rumor.snapshot().sectors
+        return self._world.nearest_interactable({current.value: sectors[current].state.value}, only=current.value)
+
+    def _too_early(self) -> str:
+        """What to say to a player who is at a scene whose turn has not come."""
+        current = self.current_sector()
+        if current is None:
+            return ""
         snap = self._rumor.snapshot()
         states = {sid.value: info.state.value for sid, info in snap.sectors.items()}
-        return self._world.nearest_interactable(states)
+        target = self._world.nearest_interactable(states)
+        if target is None or target.sector_id == current.value:
+            return ""
+        speaker = INTERROGATIONS[current].speaker
+        who = f"{speaker[0].lower()}{speaker[1:]}"
+        return f"Todavía no. Primero desmiente a {who}: sigue la flecha.".replace(" a el ", " al ")
 
     def prompt_lines(self) -> list[str]:
         if not self.started:
@@ -643,6 +676,8 @@ class GameSession:
             if not tip and target.kind == TargetKind.CLUE and self.angle_hunt() is not None:
                 tip = "Retrocede y muévete hasta que los pedazos encajen."
             return [f"Pulsa [E] para {action}", tip]
+        if early := self._too_early():
+            return [early]
         if self._world.has_townsperson_nearby():
             return ["Pulsa [E] para escuchar al vecino", self._fresh_banner()]
         if self.angle_hunt() is not None:

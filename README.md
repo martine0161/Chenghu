@@ -16,7 +16,7 @@ A rumor says there is a tiger in the night market. Nobody has seen it. If one
 person says it, you do not believe it; if three do, you do — and here it also
 becomes real.
 
-1. At each of the 3 scenes, hear the witness, then find their proof further on
+1. At each of the 3 scenes, in order, hear the witness, then find their proof further on
    (`F` makes it glow) and examine it (`E`).
 2. Find the angle: move until the floating pieces fit. You will see the tiger the
    witness saw, and watch it turn into what was really there.

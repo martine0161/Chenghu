@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from modules.rumor.public import SectorId
+from modules.rumor.public import SectorId, SectorState
 from modules.world.public import Vec3
 
 
@@ -30,3 +30,12 @@ def examine_and_understand(session, clock, layout) -> None:
 def skip_angle_hunt(session) -> None:
     """For tests about something else: every proof counts as already understood."""
     session._solved.update(SectorId)
+
+
+def open_sector(session, sector_id: str) -> None:
+    """For tests about a later scene: the ones before it count as already debunked."""
+    sectors = session.snapshots()[0].sectors
+    for earlier in SectorId:
+        if earlier.value == sector_id:
+            return
+        sectors[earlier].state = SectorState.DEBUNKED

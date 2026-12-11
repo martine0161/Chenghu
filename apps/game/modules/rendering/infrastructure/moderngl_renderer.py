@@ -1052,13 +1052,16 @@ class ModernGLStoryRenderer:
                         fear_vision=fear_vision and st == "pending",
                         ticks_s=ticks_s,
                     )
-                if st == "pending" and is_active and outcome == "in_progress":
-                    for obj_pos, is_real in ((clue, True), (decoy, False)):
+                if st in ("pending", "clue_found") and is_active and outcome == "in_progress":
+                    # An examined proof can be examined again; the decoy cannot.
+                    usable = ((clue, True), (decoy, False)) if st == "pending" else ((clue, True),)
+                    for obj_pos, is_real in usable:
                         if fear_vision or math.hypot(obj_pos[0] - player_pos[0], obj_pos[2] - player_pos[2]) < 7.0:
                             pt = self._project_to_screen(proj, view, (obj_pos[0], 1.45, obj_pos[2]))
                             if pt is not None:
-                                lbl = "[E] PISTA BRILLANTE" if (fear_vision and is_real) else "[E] EXAMINAR"
-                                col = (80, 250, 235) if (fear_vision and is_real) else (220, 215, 195)
+                                shining = fear_vision and is_real and st == "pending"
+                                lbl = "[E] PISTA BRILLANTE" if shining else "[E] EXAMINAR"
+                                col = (80, 250, 235) if shining else (220, 215, 195)
                                 screen_markers.append((pt[0], pt[1], lbl, col))
 
                 if tiger_is_real:
@@ -1639,7 +1642,13 @@ class ModernGLStoryRenderer:
                     self._hud_surface, self._font_md, self._font_sm, panel.clue_card, panel.clue_card_text
                 )
             if panel.flash_kind is not None:
-                draw_flash(self._hud_surface, self._fonts(), panel.flash_kind, panel.flash_strength)
+                draw_flash(
+                    self._hud_surface,
+                    self._fonts(),
+                    panel.flash_kind,
+                    panel.flash_strength,
+                    left=self._total - self._debunked,
+                )
 
             if outcome in ("victory_full", "victory_bitter", "defeat_caught", "defeat_timeout"):
                 now = pygame.time.get_ticks() * 0.001
