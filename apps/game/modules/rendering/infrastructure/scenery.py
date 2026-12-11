@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .city_gate import DOOR_WIDTH, GATE_Z
+
 # Two triangles per face, unit cube centred at the origin: (normal, 4 corners).
 _FACES = (
     ((0, 0, 1), ((-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1))),
@@ -49,6 +51,9 @@ WINDOW_LIT = (
     Material((1.0, 0.58, 0.28), emissive=0.80),
 )
 WINDOW_DARK = Material((0.10, 0.12, 0.20), emissive=0.05)
+PINE = Material((0.08, 0.22, 0.16), emissive=0.10)
+HILL = Material((0.10, 0.13, 0.24), emissive=0.12)
+DAWN = Material((0.95, 0.60, 0.40), emissive=0.45)
 CLOTH = (
     Material((0.70, 0.14, 0.12), emissive=0.12),
     Material((0.12, 0.38, 0.45), emissive=0.12),
@@ -173,6 +178,47 @@ def _paifang(b: SceneryBuilder, z: float) -> None:
     b.box(ROOF_TRIM, (0.0, 6.85, z), (3.6, 0.24, 0.40))
 
 
+def _city_wall(b: SceneryBuilder) -> None:
+    """Stone wall with a gatehouse. The doors move, so the renderer draws them."""
+    arch = DOOR_WIDTH
+    for side in (-1.0, 1.0):
+        b.box(STONE, (side * (arch + 3.8), 2.9, GATE_Z), (7.6, 5.8, 1.1))
+        b.box(DARK_WOOD, (side * (arch + 0.22), 2.3, GATE_Z - 0.50), (0.36, 4.6, 0.36))
+        for k in range(5):
+            b.box(STONE, (side * (arch + 0.9 + k * 1.5), 6.1, GATE_Z), (0.75, 0.6, 1.1))
+    b.box(STONE, (0.0, 5.25, GATE_Z), (2 * arch, 1.3, 1.1))
+    # Name board over the arch, seen from the street.
+    b.box(DARK_WOOD, (0.0, 5.25, GATE_Z - 0.62), (2.8, 0.85, 0.14))
+    for k in (-0.8, 0.0, 0.8):
+        b.box(GOLD, (k, 5.25, GATE_Z - 0.71), (0.42, 0.42, 0.04))
+    # Two-tier roof of the watch tower.
+    b.box(ROOF, (0.0, 6.05, GATE_Z), (7.4, 0.28, 2.4))
+    b.box(RED_LACQUER, (0.0, 6.85, GATE_Z), (5.0, 1.35, 1.3))
+    for k in (-1.5, 0.0, 1.5):
+        b.box(WINDOW_LIT[0], (k, 6.85, GATE_Z - 0.68), (0.7, 0.7, 0.05))
+    for side, tilt in ((-2.1, 0.16), (2.1, -0.16)):
+        b.box(ROOF, (side, 7.75, GATE_Z), (4.4, 0.24, 2.4), roll=tilt)
+    b.box(ROOF_TRIM, (0.0, 8.15, GATE_Z), (2.6, 0.22, 0.5))
+
+
+def _road_outside(b: SceneryBuilder) -> None:
+    """What waits beyond the wall: a lit road, trees, hills and the first light of day."""
+    b.box(STONE, (0.0, 0.03, GATE_Z + 14.0), (4.2, 0.04, 27.0))
+    for k in range(5):
+        z = GATE_Z + 3.0 + k * 5.0
+        for side in (-2.7, 2.7):
+            b.box(DARK_WOOD, (side, 0.8, z), (0.14, 1.6, 0.14))
+            b.box(WINDOW_LIT[0], (side, 1.75, z), (0.38, 0.46, 0.38))
+    for k, x in enumerate((-8.5, 7.0, -6.0, 9.5, -11.0, 5.5)):
+        z = GATE_Z + 5.0 + k * 3.6
+        b.box(DARK_WOOD, (x, 1.0, z), (0.35, 2.0, 0.35))
+        for level, width in enumerate((2.4, 1.7, 1.0)):
+            b.box(PINE, (x, 2.1 + level * 0.8, z), (width, 0.8, width), yaw=0.5 * level)
+    for x, size in ((-17.0, 15.0), (-7.0, 11.0), (0.0, 8.0), (8.0, 12.0), (19.0, 17.0)):
+        b.box(HILL, (x, -1.0, GATE_Z + 34.0), (size, size, 1.0), roll=math.pi / 4)
+    b.box(DAWN, (0.0, 0.8, GATE_Z + 38.0), (60.0, 1.6, 0.4))
+
+
 GARLAND_ROWS = (11.0, 3.0, -4.5, -11.0, -18.0, -22.5)
 POLE_X, POLE_TOP, ROPE_SAG = 5.4, 5.6, 0.75
 
@@ -225,7 +271,7 @@ def build_town(seed: int = 7) -> list[tuple[Material, np.ndarray]]:
     for end_z, depth_sign in ((27.5, 1.0), (-42.0, -1.0)):
         for k in range(-3, 4):
             h = float(rng.uniform(4.0, 6.5))
-            if end_z < 0 and k == 0:
+            if (end_z < 0 and k == 0) or (end_z > 0 and abs(k) <= 1):
                 continue
             cx = k * 3.9
             b.box(PLASTER[int(rng.integers(len(PLASTER)))], (cx, h * 0.5, end_z + depth_sign * 1.5), (3.85, h, 2.8))
@@ -233,6 +279,8 @@ def build_town(seed: int = 7) -> list[tuple[Material, np.ndarray]]:
             b.box(WINDOW_LIT[0], (cx, 2.0, end_z + depth_sign * 0.08), (1.2, 1.0, 0.05))
             b.box(DARK_WOOD, (cx, 2.0, end_z + depth_sign * 0.04), (1.4, 1.2, 0.05))
 
+    _city_wall(b)
+    _road_outside(b)
     for gate_z in (15.5, -1.0, -14.5):
         _paifang(b, gate_z)
     for row_z in GARLAND_ROWS:

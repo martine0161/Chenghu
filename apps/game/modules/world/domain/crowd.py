@@ -28,7 +28,7 @@ LINES: dict[int, tuple[str, ...]] = {
         "¡Ya son dos los que juran haberlo visto!",
         "Voy a cerrar el puesto antes de que sea tarde.",
         "No salgas solo. Vi una sombra junto a la pagoda.",
-        "Antes no lo creía... ahora no estoy tan segura.",
+        "Antes no lo creía... ahora ya no sé qué pensar.",
         "Si dos lo dicen, algo habrá, ¿no?",
         "Alguien tiene que comprobarlo con sus propios ojos.",
     ),
@@ -54,6 +54,7 @@ class Townsperson:
     gesture: float = 0.0
     speech: str | None = None
     speech_left: float = 0.0
+    speech_cue: str = ""
     next_stop: int = 0
     lines_said: int = 0
     clock: float = 0.0
@@ -162,10 +163,28 @@ def nearest_townsperson(people: list[Townsperson], pos: Vec3) -> Townsperson | N
     return min(near, key=lambda p: p.pos.distance_xz(pos), default=None)
 
 
+def voice_cue(voices: int, line: str, variant: int) -> str:
+    """The recording of one line, said by one of the two kinds of neighbour."""
+    level = max(1, min(3, voices))
+    return f"neighbour_{level}_{LINES[level].index(line)}_{variant}"
+
+
+def neighbour_voice_lines() -> list[tuple[str, int, str]]:
+    """(cue, variant, text) of every line a neighbour can be asked for."""
+    # At three voices everybody is running away and nobody stops to chat.
+    return [
+        (voice_cue(level, line, variant), variant, line)
+        for level in (1, 2)
+        for line in LINES[level]
+        for variant in (0, 1)
+    ]
+
+
 def speak(person: Townsperson, voices: int) -> str:
     lines = LINES[max(1, min(3, voices))]
     line = lines[(person.ident + person.lines_said) % len(lines)]
     person.lines_said += 1
     person.speech = line
     person.speech_left = SPEECH_SECONDS
+    person.speech_cue = voice_cue(voices, line, person.variant)
     return line

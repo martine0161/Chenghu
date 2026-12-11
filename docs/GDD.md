@@ -88,7 +88,12 @@ the match.
 The rumor starts with 1 believer of 3. Each witness can convince only one more,
 so the tiger needs mistakes with two different witnesses (or one witness and
 three idle minutes). The first witness alone can never release it. `E` or `ESC`
-closes the drawing of a proof. A witness calls out only when the player is within 6 m.
+closes the drawing of a proof. A witness calls out only when the player is within 5 m. Neighbours speak aloud
+only when the player presses `E` next to them.
+
+The exit is a gate in the city wall at the north end of the street. Its two
+wooden doors stay closed until the chase, swing open after a few seconds, and an
+escape is filmed going through them to the road outside.
 `F11` switches between the window and fullscreen.
 Each new one is announced (*«Ahora DOS personas aseguran que hay un tigre»*,
 then *«TRES personas lo aseguran: ¡el tigre es real!»*). The game says who
