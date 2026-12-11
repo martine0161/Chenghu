@@ -49,6 +49,7 @@ def _hud_view(session: GameSession) -> HudView:
         flash_strength=flash[1] if flash else 0.0,
         ending_lines=tuple(session.ending_summary()),
         ending_story=session.ending_narration(),
+        escaped=session.escaped,
         stamina=world.player.stamina,
         exhausted=world.player.exhausted,
         pouncing=world.tiger.pounce_warning_sec > 0,

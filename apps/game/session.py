@@ -34,7 +34,7 @@ from packages.contracts import EndingType, MatchResultCreate
 
 FRIEND_GREETING = "¡Ey! Dicen que hay un tigre. Nadie lo vio... pero ya todos lo repiten."
 # Close enough to see who is talking.
-CALLOUT_RADIUS = 6.0
+CALLOUT_RADIUS = 5.0
 QUESTION_SEC = 30.0
 # How long the drawing of a proof stays on screen.
 CLUE_CARD_SEC = 7.0
@@ -186,6 +186,11 @@ class GameSession:
     def _ending_story(self) -> str:
         return ending_story(self._rumor.snapshot().outcome, escaped=self._escaped)
 
+    @property
+    def escaped(self) -> bool:
+        """The player ran out through the city gate."""
+        return self._escaped
+
     def ending_narration(self) -> str:
         """What the narrator is saying about this ending, for the subtitles."""
         return ENDING_NARRATIONS[self._ending_story()] if self.is_over else ""
@@ -289,9 +294,10 @@ class GameSession:
 
         target = self.nearest_target()
         if target is None or target.sector_id is None:
+            neighbour = self._world.nearby_townsperson()
             line = self._world.talk_to_townsperson(snap.belief_voices)
-            if line is not None:
-                self._audio.play_cue("townsfolk_talk")
+            if neighbour is not None and line is not None:
+                self._audio.play_cue(neighbour.speech_cue)
                 self.status_banner = f'Vecino: "{line}"'
             return
 

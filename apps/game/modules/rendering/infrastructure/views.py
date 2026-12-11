@@ -39,6 +39,7 @@ class HudView:
     flash_strength: float = 0.0
     ending_lines: tuple[str, ...] = ()
     ending_story: str = ""
+    escaped: bool = False
     stamina: float = 1.0
     exhausted: bool = False
     pouncing: bool = False

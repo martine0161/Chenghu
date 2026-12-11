@@ -14,6 +14,14 @@ from PIL import Image
 from pyglm import glm
 
 from .bloom import BloomChain
+from .city_gate import (
+    DOOR_HEIGHT,
+    DOOR_OPEN_DEG,
+    DOOR_WIDTH,
+    GATE_Z,
+    door_swing,
+    escape_glide,
+)
 from .claw_shadow import WALL_HEIGHT, WALL_WIDTH, WALL_Z, claw_strokes
 from .clue_art import draw_clue_card
 from .clue_props import build_clue_props
@@ -681,6 +689,31 @@ class ModernGLStoryRenderer:
             self._scene_prog["u_has_tex"].value = 0
         self._emit(self._unit_box, m)
 
+    def _draw_exit_gate(self, gate_pos: tuple[float, float, float], swing: float) -> None:
+        """Green frame that marks the exit, and the two wooden doors behind it."""
+        gx, _, gz = gate_pos
+        green = (0.18, 0.92, 0.58, 1.0)
+        glow = 0.35 + 0.55 * swing
+        for side in (-1.0, 1.0):
+            self._draw_box(gx + side * 2.25, 2.3, gz, 0.22, 4.6, 0.22, green, emissive=glow)
+        self._draw_box(gx, 4.65, gz, 4.9, 0.22, 0.3, green, emissive=glow + 0.2)
+
+        wood = (0.42, 0.20, 0.12, 1.0)
+        gold = (0.95, 0.70, 0.25, 1.0)
+        for side in (-1.0, 1.0):
+            hinge = glm.translate(glm.mat4(1.0), glm.vec3(side * DOOR_WIDTH, 0.0, GATE_Z))
+            turn = glm.rotate(hinge, glm.radians(side * DOOR_OPEN_DEG * swing), glm.vec3(0, 1, 0))
+            centre = glm.translate(turn, glm.vec3(-side * DOOR_WIDTH / 2, DOOR_HEIGHT / 2, 0.0))
+            panel = glm.scale(centre, glm.vec3(DOOR_WIDTH - 0.04, DOOR_HEIGHT, 0.18))
+            self._draw_box_matrix(panel, wood, emissive=0.12)
+            # Rows of studs, like the gates of old city walls.
+            for row in (-1.4, -0.45, 0.5, 1.45):
+                for column in (-0.65, 0.0, 0.65):
+                    stud = glm.translate(centre, glm.vec3(column, row, -0.12))
+                    self._draw_box_matrix(
+                        glm.scale(stud, glm.vec3(0.16, 0.16, 0.08)), gold, emissive=0.4
+                    )
+
     def render(
         self,
         *,
@@ -758,6 +791,14 @@ class ModernGLStoryRenderer:
             amb_sky, amb_gnd = (0.30, 0.36, 0.55), (0.14, 0.13, 0.17)
             sun_col = (0.55, 0.64, 0.90)
             zenith, moon_col, stars = (0.012, 0.018, 0.065), (0.95, 0.95, 0.88), 1.0
+
+        if self._hud.escaped and outcome in ("victory_bitter", "defeat_caught"):
+            # Film the way out: through the open gate, looking at the road.
+            since = self._ending_since
+            elapsed = 0.0 if since is None else ticks_s - since
+            player_pos = escape_glide(player_pos, elapsed)
+            yaw_deg, pitch_deg, roll_deg = 0.0, 0.0, 0.0
+        swing = door_swing(outcome, self._hud.gate_opens_in)
 
         # Camera matrices (matches WorldState yaw/pitch/roll)
         proj = glm.perspective(glm.radians(self._fov), self.width / self.height, 0.1, 220.0)
@@ -871,12 +912,7 @@ class ModernGLStoryRenderer:
                     bm = glm.translate(glm.mat4(1.0), glm.vec3(bx, 0.0, bz))
                     self._draw_mesh_parts(self._mesh_barrel, bm)
 
-            # Green Exit Gate
-            gx, _, gz = gate_pos
-            gate_col = (0.18, 0.92, 0.58, 1.0)
-            self._draw_box(gx - 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
-            self._draw_box(gx + 2.2, 2.4, gz, 0.55, 4.8, 0.55, gate_col, emissive=0.45)
-            self._draw_box(gx, 4.6, gz, 5.0, 0.55, 0.7, gate_col, emissive=0.65)
+            self._draw_exit_gate(gate_pos, swing)
 
             # Friend character (real textured .glb!)
             if not tiger_is_real:

@@ -69,6 +69,9 @@ class WorldService:
     def has_townsperson_nearby(self) -> bool:
         return self._state.nearby_townsperson() is not None
 
+    def nearby_townsperson(self) -> Townsperson | None:
+        return self._state.nearby_townsperson()
+
     def talk_to_townsperson(self, voices: int) -> str | None:
         return self._state.talk_to_townsperson(voices)
 
