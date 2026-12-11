@@ -162,9 +162,13 @@ def _facade(b: SceneryBuilder, rng: np.random.Generator, x: float, z: float, wid
         b.box(GOLD, (front(0.72), ground_h - 0.92, bz), (0.20, 0.20, 0.08))
 
 
+PAIFANG_X = 4.7
+PAIFANG_ZS = (15.5, -1.0, -14.5)
+
+
 def _paifang(b: SceneryBuilder, z: float) -> None:
     """Tall open gate: the player walks under it without losing sight of the street."""
-    for side in (-4.7, 4.7):
+    for side in (-PAIFANG_X, PAIFANG_X):
         b.box(STONE, (side, 0.25, z), (0.80, 0.50, 0.80))
         b.box(RED_LACQUER, (side, 3.0, z), (0.42, 6.0, 0.42))
     b.box(RED_LACQUER, (0.0, 5.05, z), (10.4, 0.34, 0.30))
@@ -281,7 +285,7 @@ def build_town(seed: int = 7) -> list[tuple[Material, np.ndarray]]:
 
     _city_wall(b)
     _road_outside(b)
-    for gate_z in (15.5, -1.0, -14.5):
+    for gate_z in PAIFANG_ZS:
         _paifang(b, gate_z)
     for row_z in GARLAND_ROWS:
         _garland_support(b, row_z)

@@ -213,6 +213,6 @@ def test_the_player_can_walk_to_the_spot(sector: str) -> None:
 def test_every_thought_has_a_recording() -> None:
     lines = spoken_lines()
 
-    assert len(lines) == 18
+    assert len(lines) == 21
     for cue in lines:
         assert (AUDIO_DIR / f"{cue}.mp3").stat().st_size > 2000, cue

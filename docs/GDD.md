@@ -185,6 +185,9 @@ first seconds and gentle once the text is up
 - After 12 seconds on the same step, or at a scene whose turn has not come, faint
   gold chevrons on the floor lead the way. They fade out on arrival and never show
   during the angle puzzle.
+- A diamond floats over the witness the player has to talk to: gold to listen to
+  them, green once the player has the proof and must come back. At that moment the
+  inner voice says who to return to and the floor trail appears without waiting.
 - `E` acts on what the player looks at: a neighbour in the middle of the view is
   heard even right beside a proof or a witness.
 - If the tiger catches the player, it screams over a red flash and the ambience
