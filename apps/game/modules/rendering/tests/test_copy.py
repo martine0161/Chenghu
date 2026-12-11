@@ -9,7 +9,7 @@ def _all_rules() -> str:
 
 def test_rules_say_what_convinces_another_person() -> None:
     rules = _all_rules()
-    assert "2 minutos sin avanzar" in rules
+    assert "3 minutos sin avanzar" in rules
     assert "convences a otra persona" in rules
 
 

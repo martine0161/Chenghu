@@ -21,7 +21,7 @@ def _answer(
     session.interact()
     session._world.teleport_player(Vec3(layout.witness_pos.x, 1.7, layout.witness_pos.z + 1.0))
     session.interact()
-    for key in ([2] if with_a_mistake else []) + [1, 1]:
+    for key in ([2, 2] if with_a_mistake else []) + [1, 1]:
         clock.advance(1.1)
         session.choose_dialogue_option(key)
 

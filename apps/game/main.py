@@ -146,6 +146,8 @@ def run_game() -> None:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+                    renderer.toggle_fullscreen()
                 elif event.type == pygame.KEYDOWN:
                     action = route_key(
                         event.key,
